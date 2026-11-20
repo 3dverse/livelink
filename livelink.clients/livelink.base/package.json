@@ -8,8 +8,8 @@
     "build": "npm run generate",
     "lint": "eslint sources _prebuild",
     "clean": "rimraf _prebuild dist",
-    "typecheck": "tsc --noEmit -p tsconfig.test.json",
-    "pretest": "npm run generate",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
+    "pretest": "npm run generate && npm run typecheck",
     "test": "vitest run",
     "test:watch": "vitest"
   },

@@ -2,6 +2,10 @@
   "compilerOptions": {
     "outDir": "dist",
     "target": "ES2022",
+    // Browser independent: ES2022 and the host APIs both platforms provide, declared in
+    // sources/shared-globals.d.ts. No DOM library, and no automatic @types (Node's among them).
+    "lib": ["ES2022"],
+    "types": [],
     "esModuleInterop": true,
     "module": "nodenext",
     "moduleResolution": "nodenext",
@@ -12,5 +16,6 @@
     "noImplicitOverride": true
   },
 
-  "exclude": ["./tests/**/*", "./ci/**"]
+  // Only the shipped sources: vitest.config.ts and the tests pull in vite's types, and with them Node's.
+  "include": ["./sources", "./_prebuild"]
 }

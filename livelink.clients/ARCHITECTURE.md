@@ -60,6 +60,15 @@ Key modules (`livelink.base/sources/`):
 | `rates.ts`                      | `computeIntervalInMs`: the single guard every Hz-to-`setInterval` conversion in the family goes through, so they all reject the same things — notably `NaN`, which `setInterval` coerces to a busy loop.                                                                                                                                                                                                                                   |
 | `_prebuild/EntityComponents.ts` | **Generated** (see "Code generation"): the component storage class with one accessor per engine component.                                                                                                                                                                                                                                                                                                                                 |
 
+The compiler keeps browser and Node code out of this package. Its `tsconfig.json`
+compiles `sources/` and `_prebuild/` against `"lib": ["ES2022"]` and `"types": []`,
+and `sources/shared-globals.d.ts` declares the only host APIs base may use: those both
+browsers and Node provide (`console`, timers, `Event`, `EventTarget`, `fetch`,
+`crypto.randomUUID`…). A DOM name (`document`, `VideoFrame`) or a Node one
+(`process`, `Buffer`) does not compile. Declare a name there only when both
+platforms provide it. The check runs with `npm run typecheck`, and before the
+tests. The SDKs compile these sources with their own platform's declarations.
+
 ### `livelink.js` — the browser SDK
 
 Extends the core with everything rendering- and input-related: frame
