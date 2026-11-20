@@ -28,7 +28,9 @@ export { TO_REMOVE__ViewportsAddedEvent, ClientJoinedEvent, ClientLeftEvent } fr
 export type { SessionEvents } from "./session/SessionEvents";
 
 // The browser SDK ships its own proxied entity & scene, overriding the headless.
-export { Entity, type Transform, type Aabb } from "./scene/Entity";
+export { Entity } from "./scene/Entity";
+export * from "@livelink.base/scene/Transform";
+export * from "@livelink.base/scene/Aabb";
 
 // The browser SDK augments the shared scene event map (proxied-Entity event payloads).
 export { EntitiesDeletedEvent, SceneSettingsUpdatedEvent } from "@livelink.base/scene/SceneEvents";

@@ -50,9 +50,11 @@ Key modules (`livelink.base/sources/`):
 | `LivelinkBase.ts`               | Abstract connection facade: owns the `LivelinkCore`, registers the client, installs/uninstalls the core event listeners, runs the update & broadcast loops that flush dirty entities and scene settings (restart-safe: starting the loop again stops any loop already running). Also defines the shared connection-stage vocabulary (`LivelinkConnectionStage` / `LivelinkProgressCallback`) used by both facades' `onProgress` callbacks. |
 | `LivelinkInstance.ts`           | Minimal structural interface (`session`, `scene`, `_updateEntities`) so `Session`, `Client` and `SceneBase` stay decoupled from any concrete facade.                                                                                                                                                                                                                                                                                       |
 | `session/Session.ts`            | Session REST lifecycle (`create` / `list` / `find` / `findById` / `findByGuestToken`), client registration against the gateway, connected-client map, session events. Generic in its `ClientType`.                                                                                                                                                                                                                                         |
-| `session/Client.ts`             | A connected client, reduced to its identity (`id`, `user_id`, `username`, `client_type`, `is_external`). What a client _shows_ comes from the client metadata piggybacked on the video frames, so it lives on the browser SDK's subclass — see below.                                                                                                                                                                                       |
+| `session/Client.ts`             | A connected client, reduced to its identity (`id`, `user_id`, `username`, `client_type`, `is_external`). What a client _shows_ comes from the client metadata piggybacked on the video frames, so it lives on the browser SDK's subclass — see below.                                                                                                                                                                                      |
 | `scene/Scene.ts`                | `SceneBase<EntityType>`: entity creation/lookup/deletion, script events, incoming core events (`_onEntitiesCreated`, `_updateEntityFromEvent`, …). Abstract `_instantiateEntity` lets each SDK produce its own entity flavour. Also exports the concrete headless `Scene`.                                                                                                                                                                 |
-| `scene/Entity.ts`               | The headless entity with the **explicit component model** (see below), dirty/deleted component sets, script event targets, parenting.                                                                                                                                                                                                                                                                                                      |
+| `scene/Entity.ts`               | The headless entity with the **explicit component model** (see below), dirty/deleted component sets, script event targets, parenting, and the transforms: `global_transform`, `global_aabb`, `ls_to_ws` / `ws_to_ls`.                                                                                                                                                                                                                      |
+| `scene/Transform.ts`            | `Transform`: the position, orientation, scale and euler angles of a local or global transform. Public.                                                                                                                                                                                                                                                                                                                                     |
+| `scene/Aabb.ts`                 | `Aabb`: a bounding box with its center and longest edge. Public.                                                                                                                                                                                                                                                                                                                                                                           |
 | `scene/EntityRegistry.ts`       | RTID/EUID lookup tables, dirty & broadcast lists — generic in `EntityType`.                                                                                                                                                                                                                                                                                                                                                                |
 | `TypedEventTarget.ts`           | Typed wrapper over DOM `EventTarget`, the event backbone of every layer.                                                                                                                                                                                                                                                                                                                                                                   |
 | `config/api.ts`                 | Mutable API base URL (`getApiUrl` / `setApiUrl`), surfaced by the facades as `Livelink._api_url`.                                                                                                                                                                                                                                                                                                                                          |
@@ -82,8 +84,8 @@ the streaming lifecycle (`configureRemoteServer`, `addViewports`,
 core model classes:
 
 - `scene/Entity.ts` — browser entity: **proxied component accessors** plus the
-  transform layer (`local_transform` / `global_transform` proxy handlers, lazy
-  `ls_to_ws` / `ws_to_ls` matrices, parent-chain dirty propagation).
+  `local_transform` / `global_transform` views (`scene/TransformView.ts`), live
+  arrays reading the current values and writing a field back through the entity.
 - `scene/ComponentHandler.ts` / `scene/ComponentProxyCache.ts` — the two halves
   of the proxied model: the `ProxyHandler` that flags the entity dirty on nested
   mutation, and the stable-Proxy cache the generated `EntityComponentsProxy`
@@ -154,7 +156,7 @@ differently:
   `getComponent()` (live value) or the generated getters, patched through
   `updateComponent()` / `updateComponents()` (apply a partial patch and/or
   flag dirty — "mutate-then-flag") or the generated setters (`entity.foo =
-  patch` delegates to `updateComponent` / `deleteComponent`), and removed with
+patch` delegates to `updateComponent` / `deleteComponent`), and removed with
   `deleteComponent()`. No magic: mutations are only sent once flagged, and
   patch merges preserve object and array identity, so a `getComponent()`
   handle stays live across patches. One exception on flag: `local_transform`
@@ -173,32 +175,27 @@ differently:
   entities have no counterpart: they hand out the raw stored values and carry
   no proxy state.
 
-Four invariants keep the browser transform proxies coherent:
+### Global transforms
 
-1. Local patches are merged with `assignComponentPatchInPlace`, which copies
-   arrays element-wise instead of replacing them — the explicit model's
-   identity-preservation contract (pinned by a base test), of which the array
-   references captured by `LocalTransformHandler` are one consumer.
-2. Server-driven updates go through the browser entity's
-   `_applyComponentsUpdate` override, which routes `local_transform` to
-   `_setLocalTransform` (in-place `vec3.copy`/`quat.copy`) for the same reason,
-   and keeps the quaternion/euler representations in sync.
-3. The mutate-then-flag rotation shadow (see above) is refreshed by every path
-   that establishes a synchronized pair — `_markComponentAsDirty`, the base
-   `#applyComponents`, and the browser constructor / `_setLocalTransform` via
-   the protected `_refreshLocalTransformShadow()` — and its re-sync writes
-   element-wise in place, so the proxy-captured arrays stay live there too.
-4. Every path that moves an entity's world pose invalidates its descendants,
-   which detect an ancestor's move only by comparing `_last_update_id` against
-   the `#last_parent_update_id` they recorded, or by walking `#is_dirty` up the
-   chain. So a path bumps `#last_update_id` when its own cache is already
-   correct, or sets `#is_global_transform_dirty` when it is not. The two
-   transform proxy handlers route to `_markLocalTransformAsDirty` /
-   `_markGlobalTransformAsDirty` and `_setLocalTransform` sets the flag;
-   `_setGlobalTransform` and `_set_parent` are the two paths that carry it
-   explicitly, the former with a bare bump so it stays free of the
-   dirty-set/broadcast side effects that the per-frame remote camera updates
-   depend on it not having.
+Base's `Entity` computes its global transform, `ls_to_ws` and `ws_to_ls` from its
+`local_transform` and its parent's world transform (its own private maths), and
+caches the result with the parent's world transform it was computed from. Every
+path writing `local_transform` or the parent (`updateComponent`,
+`deleteComponent`, server updates, `_setGlobalTransform`, `_set_parent`) drops the
+entity's cache, and a descendant sees an ancestor moved because its parent's world
+transform is then another object. A read costs one comparison per ancestor while
+nothing changed. The cached transform is frozen.
+
+Setting a global value converts it to a local patch and goes through
+`updateComponent`; `_setGlobalTransform`, for other clients' camera poses, writes
+it without flagging so they are not sent back. A raw edit of
+`getComponent("local_transform")` counts once flagged, as everywhere in the
+explicit model.
+
+The browser views keep no state: their arrays read the current local or global
+values on every access, and writing an element writes the whole field back through
+the entity. Server updates merge `local_transform` in place and sync its two
+rotation forms, so `getComponent` handles stay live.
 
 ## Data flow
 
@@ -310,7 +307,7 @@ the browser flavour. Each is a pair sharing one name:
 export const ClientJoinedEvent = ClientJoinedEventBase; // the value: same class, so `instanceof` holds
 /** @event @noInheritDoc @category Session / Events */
 export interface ClientJoinedEvent<ClientType extends Client = Client> extends ClientJoinedEventBase<ClientType> {
-    readonly client: ClientType; // redeclared so the payload is documented on the public type
+  readonly client: ClientType; // redeclared so the payload is documented on the public type
 }
 ```
 
@@ -345,8 +342,7 @@ mirrors (a missing key, an extra key or a retyped entry all break it).
 
 ### Every event names its emitter
 
-Each event class/interface carries a `Dispatched by {@link X} as \`event-name\`.`
-line, and each map carries the reciprocal `The events dispatched by {@link X}.`,
+Each event class/interface carries a `Dispatched by {@link X} as \`event-name\`.`line, and each map carries the reciprocal`The events dispatched by {@link X}.`,
 so the relationship reads from either end instead of only through
 `X extends TypedEventTarget<XEvents>`.
 
@@ -360,7 +356,7 @@ the browser docs; use unlinked prose there.
 
 ### Events live in a `<Area> / Events` category
 
-Every `@event`-carrying declaration — the event classes/interfaces *and* the
+Every `@event`-carrying declaration — the event classes/interfaces _and_ the
 `*Events` maps that describe them — is tagged `@category <Area> / Events` rather
 than `@category <Area>`, so each area's events collect into their own sidebar
 node instead of trailing at the bottom of the area's list. The

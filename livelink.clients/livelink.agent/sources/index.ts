@@ -12,6 +12,8 @@ export * from "@livelink.base/session/Session";
 export * from "@livelink.base/session/SessionEvents";
 export * from "@livelink.base/scene/Scene";
 export * from "@livelink.base/scene/Entity";
+export * from "@livelink.base/scene/Transform";
+export * from "@livelink.base/scene/Aabb";
 export * from "@livelink.base/scene/EntityRegistry";
 export * from "@livelink.base/scene/EntityEvents";
 export * from "@livelink.base/scene/SceneEvents";

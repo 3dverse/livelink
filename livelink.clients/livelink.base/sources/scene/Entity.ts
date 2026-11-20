@@ -9,9 +9,12 @@ import type {
     ComponentsRecord,
     ScriptDataObject,
     Events,
+    Components,
+    Mat4,
     Quat,
     Vec3,
 } from "@3dverse/livelink.core";
+import { mat4, quat, vec3 } from "gl-matrix";
 
 //------------------------------------------------------------------------------
 import { EntityComponents, type DefaultValue } from "../../_prebuild/EntityComponents";
@@ -19,9 +22,22 @@ import { EntityComponents, type DefaultValue } from "../../_prebuild/EntityCompo
 //------------------------------------------------------------------------------
 import type { EntityCreationOptions, SceneEntityInterface } from "./Scene";
 import { EntityUpdatedEvent, EntityVisibilityChangedEvent } from "./EntityEvents";
+import type { Transform } from "./Transform";
+import type { Aabb } from "./Aabb";
 import { ScriptEventEmitted, ScriptEventReceived, ScriptEvents } from "./ScriptEvents";
 import { TypedEventTarget } from "../TypedEventTarget";
 import { quaternionFromEuler, quaternionToEuler } from "../maths";
+import type { Client } from "../session/Client";
+
+/**
+ * An entity's transform in world space, with its matrices. Never mutated: a change produces a new
+ * one, so its identity tells whether it changed.
+ */
+type WorldTransform = {
+    readonly transform: Readonly<Transform>;
+    readonly ls_to_ws: Readonly<Mat4>;
+    readonly ws_to_ls: Readonly<Mat4>;
+};
 
 /**
  * An entity in a scene.
@@ -67,6 +83,19 @@ export class Entity extends EntityComponents {
      * (see {@link Entity.updateComponent}).
      */
     #rotation_shadow: { orientation: Quat; eulerOrientation: Vec3 } | null = null;
+
+    /**
+     * The world transform last computed, with the parent's world transform it was computed from.
+     * Dropped whenever the entity's `local_transform` or parent changes; stale too once the
+     * parent's world transform is another object, which is how a moved ancestor shows.
+     */
+    #world_transform_cache: { parent: WorldTransform | null; world: WorldTransform } | null = null;
+
+    /**
+     * The last world-to-local matrix computed, kept across the cache's invalidations: the inverse
+     * of a transform that has none (see {@link Entity.#computeWorldTransform}).
+     */
+    #last_ws_to_ls: Readonly<Mat4> | null = null;
 
     /**
      *
@@ -206,6 +235,51 @@ export class Entity extends EntityComponents {
      */
     get _deleted_components(): Array<ComponentName> {
         return Array.from(this.#deleted_components);
+    }
+
+    /**
+     * The global transform of the entity, derived from its `local_transform` and those of its
+     * ancestors, and recomputed on read when any of them changed.
+     *
+     * The returned object is frozen. Assign a (partial) global transform instead, which derives the
+     * local transform from it and flags `local_transform`.
+     *
+     * @example
+     * ```typescript
+     * const { position } = entity.global_transform;
+     * entity.global_transform = { position: [0, 1, 0] };
+     * ```
+     */
+    get global_transform(): Readonly<Transform> {
+        return this.#getWorldTransform().transform;
+    }
+
+    /**
+     * The global transform of the entity.
+     */
+    set global_transform(value: Partial<Transform>) {
+        this.updateComponent("local_transform", this.#localTransformFromGlobal(value));
+    }
+
+    /**
+     * The global bounding box (aabb) of the entity.
+     */
+    get global_aabb(): Aabb {
+        return Entity.#aabbToWorld({ local_aabb: this.local_aabb, ls_to_ws: this.ls_to_ws });
+    }
+
+    /**
+     * The local space to world space matrix of the entity.
+     */
+    get ls_to_ws(): Readonly<Mat4> {
+        return this.#getWorldTransform().ls_to_ws;
+    }
+
+    /**
+     * The world space to local space matrix of the entity.
+     */
+    get ws_to_ls(): Readonly<Mat4> {
+        return this.#getWorldTransform().ws_to_ls;
     }
 
     /**
@@ -379,6 +453,10 @@ export class Entity extends EntityComponents {
         component_name: _ComponentName,
         value?: Partial<ComponentType<_ComponentName>> | DefaultValue,
     ): void {
+        if (component_name === "local_transform") {
+            this.#world_transform_cache = null;
+        }
+
         if (value === undefined) {
             // Mutate-then-flag: flag the current stored value, if any.
             if (this._unsafeGetComponentValue({ component_name }) === undefined) {
@@ -456,20 +534,17 @@ export class Entity extends EntityComponents {
         this._unsafeSetComponentValue({ component_name, value: undefined });
         if (component_name === "local_transform") {
             this.#rotation_shadow = null;
+            this.#world_transform_cache = null;
         }
         this._markComponentAsDeleted({ component_name });
     }
 
     /**
-     * @internal
-     *
      * Re-copy the stored `local_transform` rotation pair into the shadow used by the
      * mutate-then-flag direction detection (see {@link Entity.updateComponent}). Called after every
-     * code path that establishes a synchronized quaternion/euler pair. Protected so subclasses
-     * writing the stored value directly (the browser entity's constructor and
-     * `_setLocalTransform`) can keep the shadow fresh.
+     * code path that establishes a synchronized quaternion/euler pair.
      */
-    protected _refreshLocalTransformShadow(): void {
+    #refreshLocalTransformShadow(): void {
         const local_transform = this._unsafeGetComponentValue({ component_name: "local_transform" });
         if (local_transform === undefined) {
             this.#rotation_shadow = null;
@@ -483,12 +558,264 @@ export class Entity extends EntityComponents {
     }
 
     /**
+     * @internal
+     *
+     * Returns the stored `local_transform`, first storing a default one if the entity has none. The
+     * default is stored, not flagged: flagging is up to the caller.
+     */
+    _ensureLocalTransform(): Components.LocalTransform {
+        const stored_local_transform = this._unsafeGetComponentValue({ component_name: "local_transform" });
+        if (stored_local_transform !== undefined) {
+            return stored_local_transform;
+        }
+
+        const local_transform = this.#scene._sanitizeComponentValue({
+            component_name: "local_transform",
+            value: undefined,
+        });
+        this._unsafeSetComponentValue({ component_name: "local_transform", value: local_transform });
+        this.#refreshLocalTransformShadow();
+        return local_transform;
+    }
+
+    /**
+     * @internal
+     *
+     * Move the entity to a global transform received from elsewhere, another client's camera pose:
+     * derives the local transform and dispatches the update, without flagging the entity, so the
+     * pose is not sent back.
+     */
+    _setGlobalTransform({
+        global_transform,
+        emitter,
+    }: {
+        global_transform: Partial<Transform>;
+        emitter: Client | null;
+    }): void {
+        assignComponentPatchInPlace(this._ensureLocalTransform(), this.#localTransformFromGlobal(global_transform));
+        this.#refreshLocalTransformShadow();
+        this.#world_transform_cache = null;
+
+        this._dispatchEvent(
+            new EntityUpdatedEvent({
+                emitter,
+                updated_components: ["local_transform"],
+                deleted_components: [],
+                new_components: [],
+            }),
+        );
+    }
+
+    /**
+     * The world transform of the entity, from the cache while neither its local transform nor its
+     * parent's world transform changed.
+     */
+    #getWorldTransform(): WorldTransform {
+        const parent = this.#parentWorldTransform();
+        const cache = this.#world_transform_cache;
+        if (cache !== null && cache.parent === parent) {
+            return cache.world;
+        }
+
+        const world = Entity.#computeWorldTransform({
+            local:
+                this._unsafeGetComponentValue({ component_name: "local_transform" }) ??
+                Entity.#IDENTITY_LOCAL_TRANSFORM,
+            parent,
+            previous_ws_to_ls: this.#last_ws_to_ls,
+        });
+        this.#world_transform_cache = { parent, world };
+        this.#last_ws_to_ls = world.ws_to_ls;
+        return world;
+    }
+
+    /**
+     * The local transform patch moving the entity to the global values set, under its parent's
+     * world transform. Only the fields set are converted; the others keep their local value.
+     *
+     * Euler angles win over a quaternion when both are set, and are recorded as the global angles.
+     */
+    #localTransformFromGlobal(global: Partial<Transform>): Partial<Components.LocalTransform> {
+        const parent = this.#parentWorldTransform();
+        const patch: Partial<Components.LocalTransform> = {};
+
+        if (global.position) {
+            patch.position = parent
+                ? (vec3.transformMat4([0, 0, 0], global.position, parent.ws_to_ls) as Vec3)
+                : [...global.position];
+        }
+
+        const orientation = global.eulerOrientation ? quaternionFromEuler(global.eulerOrientation) : global.orientation;
+        if (orientation) {
+            const local_orientation: Quat = parent
+                ? (quat.multiply(
+                      [0, 0, 0, 1],
+                      quat.conjugate([0, 0, 0, 1], parent.transform.orientation),
+                      orientation,
+                  ) as Quat)
+                : [...orientation];
+            patch.orientation = local_orientation;
+            patch.eulerOrientation = quaternionToEuler(local_orientation);
+        }
+
+        if (global.eulerOrientation) {
+            patch.globalEulerOrientation = [...global.eulerOrientation];
+        }
+
+        if (global.scale) {
+            patch.scale = parent
+                ? (vec3.divide([0, 0, 0], global.scale, parent.transform.scale) as Vec3)
+                : [...global.scale];
+        }
+
+        return patch;
+    }
+
+    /**
+     * The parent's world transform, or null for a root entity.
+     */
+    #parentWorldTransform(): WorldTransform | null {
+        return this.#parent === null ? null : this.#parent.#getWorldTransform();
+    }
+
+    /**
+     * The local transform of an entity that has none.
+     */
+    static readonly #IDENTITY_LOCAL_TRANSFORM: Readonly<Components.LocalTransform> = Object.freeze({
+        position: Object.freeze([0, 0, 0]) as Vec3,
+        orientation: Object.freeze([0, 0, 0, 1]) as Quat,
+        scale: Object.freeze([1, 1, 1]) as Vec3,
+        eulerOrientation: Object.freeze([0, 0, 0]) as Vec3,
+        globalEulerOrientation: Object.freeze([0, 0, 0]) as Vec3,
+    });
+
+    /**
+     * The bounds of an entity that has no `local_aabb`.
+     */
+    static readonly #DEFAULT_LOCAL_AABB = { min: [-1, -1, -1] as Vec3, max: [1, 1, 1] as Vec3 };
+
+    /**
+     * The world transform of an entity, from its local transform and its parent's world transform:
+     * the position goes through the parent's matrix, the orientations and scales multiply.
+     *
+     * The euler angles are the ones the local transform records as global (`globalEulerOrientation`)
+     * while they still match the orientation, so the angles a caller set come back as set rather
+     * than as an equivalent triplet; otherwise they are derived from the orientation.
+     *
+     * A transform scaled to zero on an axis has no inverse: `ws_to_ls` then keeps the previous
+     * inverse, or the identity when there is none, so that what goes through it stays finite.
+     */
+    static #computeWorldTransform({
+        local,
+        parent,
+        previous_ws_to_ls,
+    }: {
+        local: Readonly<Components.LocalTransform>;
+        parent: WorldTransform | null;
+        previous_ws_to_ls: Readonly<Mat4> | null;
+    }): WorldTransform {
+        const position: Vec3 = parent
+            ? (vec3.transformMat4([0, 0, 0], local.position, parent.ls_to_ws) as Vec3)
+            : [...local.position];
+        const orientation: Quat = parent
+            ? (quat.multiply([0, 0, 0, 1], parent.transform.orientation, local.orientation) as Quat)
+            : [...local.orientation];
+        const scale: Vec3 = parent
+            ? (vec3.multiply([0, 0, 0], parent.transform.scale, local.scale) as Vec3)
+            : [...local.scale];
+        const eulerOrientation = Entity.#eulerOrientationOf({ orientation, recorded: local.globalEulerOrientation });
+
+        const ls_to_ws = mat4.fromRotationTranslationScale(Entity.#newMat4(), orientation, position, scale) as Mat4;
+        const ws_to_ls =
+            (mat4.invert(Entity.#newMat4(), ls_to_ws) as Mat4 | null) ??
+            ((previous_ws_to_ls ? [...previous_ws_to_ls] : mat4.identity(Entity.#newMat4())) as Mat4);
+
+        return Object.freeze({
+            transform: Object.freeze({
+                position: Object.freeze(position) as Vec3,
+                orientation: Object.freeze(orientation) as Quat,
+                scale: Object.freeze(scale) as Vec3,
+                eulerOrientation: Object.freeze(eulerOrientation) as Vec3,
+            }),
+            ls_to_ws: Object.freeze(ls_to_ws) as Mat4,
+            ws_to_ls: Object.freeze(ws_to_ls) as Mat4,
+        });
+    }
+
+    /**
+     * The recorded euler angles if they still describe the orientation, else angles derived from
+     * it.
+     */
+    static #eulerOrientationOf({ orientation, recorded }: { orientation: Quat; recorded: Vec3 }): Vec3 {
+        const recorded_orientation = quaternionFromEuler(recorded);
+        const still_matches = recorded_orientation.every((value, index) => Math.abs(value - orientation[index]) < 1e-6);
+        return still_matches ? [...recorded] : quaternionToEuler(orientation);
+    }
+
+    /**
+     * A 4x4 matrix of plain numbers: gl-matrix's own `create` makes 32-bit floats.
+     */
+    static #newMat4(): Mat4 {
+        return [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    }
+
+    /**
+     * A local bounding box in world space: the box around its eight corners once transformed, their
+     * center, and the longest of its transformed edges.
+     */
+    static #aabbToWorld({
+        local_aabb = Entity.#DEFAULT_LOCAL_AABB,
+        ls_to_ws,
+    }: {
+        local_aabb?: { min: Vec3; max: Vec3 };
+        ls_to_ws: Readonly<Mat4>;
+    }): Aabb {
+        const { min: lo, max: hi } = local_aabb;
+        const corners = [
+            [lo[0], lo[1], lo[2]],
+            [hi[0], lo[1], lo[2]],
+            [lo[0], hi[1], lo[2]],
+            [lo[0], lo[1], hi[2]],
+            [hi[0], hi[1], hi[2]],
+            [lo[0], hi[1], hi[2]],
+            [hi[0], lo[1], hi[2]],
+            [hi[0], hi[1], lo[2]],
+        ].map(corner => vec3.transformMat4([0, 0, 0], corner as Vec3, ls_to_ws) as Vec3);
+
+        const min: Vec3 = [Infinity, Infinity, Infinity];
+        const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+        const center: Vec3 = [0, 0, 0];
+        for (const corner of corners) {
+            vec3.min(min, min, corner);
+            vec3.max(max, max, corner);
+            vec3.add(center, center, corner);
+        }
+        vec3.scale(center, center, 1 / 8);
+
+        // Each corner with the three corners it shares an edge with.
+        const edges: Array<[number, Array<number>]> = [
+            [0, [1, 2, 3]],
+            [6, [1, 3, 4]],
+            [5, [2, 3, 4]],
+            [7, [1, 2, 4]],
+        ];
+        let longest_edge_length = 0;
+        for (const [from, tos] of edges) {
+            for (const to of tos) {
+                longest_edge_length = Math.max(longest_edge_length, vec3.distance(corners[from], corners[to]));
+            }
+        }
+
+        return { min, max, center, longest_edge_length };
+    }
+
+    /**
      * Re-synchronize the quaternion / euler representations of the stored `local_transform` after
      * caller-side mutations (the mutate-then-flag path). The shadow tells which representation the
      * caller mutated: that one is authoritative and the other is recomputed from it. When both (or
      * neither) changed, the stored values are trusted as-is — the same policy as the value-patch
      * path (see {@link normalizeLocalTransformPatch}). Recomputed values are written element-wise
-     * in place so the array references captured by the browser transform proxies stay live.
+     * in place so the arrays a caller holds from {@link Entity.getComponent} stay live.
      */
     #resyncLocalTransformRotation(): void {
         const local_transform = this._unsafeGetComponentValue({ component_name: "local_transform" });
@@ -509,7 +836,7 @@ export class Entity extends EntityComponents {
             }
         }
 
-        this._refreshLocalTransformShadow();
+        this.#refreshLocalTransformShadow();
     }
 
     /**
@@ -531,9 +858,13 @@ export class Entity extends EntityComponents {
 
     /**
      * @internal
+     *
+     * Drops the world transform here rather than in `set parent`, which the engine's reparent
+     * bypasses: the local transform is kept, so a reparent moves the world pose.
      */
     _set_parent(parent: Entity | null): void {
         this.#parent = parent;
+        this.#world_transform_cache = null;
     }
 
     /**
@@ -548,8 +879,7 @@ export class Entity extends EntityComponents {
         components: EntityCore | ComponentsManifest | Partial<ComponentsRecord>;
         deleted_components?: Array<ComponentName>;
     } & (
-        | { dispatch_event: false; emitter?: undefined }
-        | { dispatch_event: true; emitter: Events.Emitter | null }
+        { dispatch_event: false; emitter?: undefined } | { dispatch_event: true; emitter: Events.Emitter | null }
     )): void {
         this.#applyComponents({ components, deleted_components });
 
@@ -585,7 +915,14 @@ export class Entity extends EntityComponents {
                 default: {
                     // Apply component value without marking as dirty
                     const existing = this._unsafeGetComponentValue({ component_name });
-                    if (existing !== undefined) {
+                    if (existing !== undefined && component_name === "local_transform") {
+                        // In place, with both rotation representations: the arrays callers hold
+                        // stay live, and the euler angles follow a new quaternion and vice versa.
+                        assignComponentPatchInPlace(
+                            existing,
+                            normalizeLocalTransformPatch(components[component_name] as LocalTransformPatch),
+                        );
+                    } else if (existing !== undefined) {
                         Object.assign(existing, components[component_name]);
                     } else {
                         const sanitized = this.#scene._sanitizeComponentValue({
@@ -604,7 +941,8 @@ export class Entity extends EntityComponents {
         }
 
         if ("local_transform" in components || deleted_components.includes("local_transform")) {
-            this._refreshLocalTransformShadow();
+            this.#refreshLocalTransformShadow();
+            this.#world_transform_cache = null;
         }
     }
 
@@ -616,7 +954,7 @@ export class Entity extends EntityComponents {
             // Keep the mutate-then-flag shadow fresh after every path that establishes a
             // synchronized rotation pair and flags dirty: the value-patch path and the browser
             // transform-proxy writes.
-            this._refreshLocalTransformShadow();
+            this.#refreshLocalTransformShadow();
         }
         this.#dirty_components.add(component_name);
         this.#scene._entity_registry._addDirtyEntity({ entity: this });
@@ -746,8 +1084,8 @@ function normalizeLocalTransformPatch<T extends LocalTransformPatch>(patch: T): 
  * replacing them. This is a contract of the explicit component model, not an optimization: a handle
  * obtained from {@link Entity.getComponent} (and any nested array pulled off it) must keep reading
  * and writing the live values across patch merges, or the documented mutate-then-flag pattern would
- * silently operate on stale objects. The browser SDK's transform proxies are one consumer of this
- * contract — they capture the component's arrays at construction time.
+ * silently operate on stale objects. The browser SDK's component proxies are one consumer of this
+ * contract — they wrap the stored value they were created for.
  */
 function assignComponentPatchInPlace(existing: object, patch: object): void {
     const target = existing as Record<string, unknown>;
@@ -774,8 +1112,9 @@ function areArraysEqual(a: ReadonlyArray<number>, b: ReadonlyArray<number>): boo
 }
 
 /**
- * Copy values into an existing array without replacing it, so references captured elsewhere (the
- * browser SDK's transform proxies) keep reading and writing the live values.
+ * Copy values into an existing array without replacing it, so references held elsewhere (handles
+ * from {@link Entity.getComponent}, the browser SDK's component proxies) keep reading and writing
+ * the live values.
  */
 function copyArrayInPlace(target: Array<number>, values: ReadonlyArray<number>): void {
     target.length = values.length;

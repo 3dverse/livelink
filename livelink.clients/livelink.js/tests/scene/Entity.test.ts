@@ -338,11 +338,14 @@ describe("script event listeners", () => {
 
 // ---------------------------------------------------------------------------
 
-describe("_setLocalTransform (external update path)", () => {
+describe("local_transform from the server", () => {
     it("updates local position without marking the entity dirty", () => {
         const entity = makeEntity(scene);
 
-        entity._setLocalTransform({ local_transform: { position: [7, 8, 9] } });
+        entity._applyComponentsUpdate({
+            components: { local_transform: { position: [7, 8, 9] } },
+            dispatch_event: false,
+        });
 
         expect(registry._flushDirtyEntities()).toHaveLength(0);
     });
@@ -350,7 +353,10 @@ describe("_setLocalTransform (external update path)", () => {
     it("reflects the new position on the local_transform getter", () => {
         const entity = makeEntity(scene);
 
-        entity._setLocalTransform({ local_transform: { position: [1, 2, 3] } });
+        entity._applyComponentsUpdate({
+            components: { local_transform: { position: [1, 2, 3] } },
+            dispatch_event: false,
+        });
 
         const pos = entity.local_transform.position;
         expect(pos[0]).toBeCloseTo(1);
@@ -362,7 +368,10 @@ describe("_setLocalTransform (external update path)", () => {
         const entity = makeEntity(scene);
         void entity.global_transform.position; // prime the cache
 
-        entity._setLocalTransform({ local_transform: { position: [5, 0, 0] } });
+        entity._applyComponentsUpdate({
+            components: { local_transform: { position: [5, 0, 0] } },
+            dispatch_event: false,
+        });
 
         expect(entity.global_transform.position[0]).toBeCloseTo(5);
     });
@@ -383,7 +392,7 @@ describe("_applyComponentsUpdate (server sync path)", () => {
         expect(entity.debug_name?.value).toBe("from-server");
     });
 
-    it("updates local_transform via _setLocalTransform without marking dirty", () => {
+    it("updates local_transform without marking dirty", () => {
         const entity = makeEntity(scene);
 
         entity._applyComponentsUpdate({

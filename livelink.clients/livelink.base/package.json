@@ -14,7 +14,8 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@3dverse/livelink.core": "^1.1.14"
+    "@3dverse/livelink.core": "^1.1.14",
+    "gl-matrix": "^3.4.4"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

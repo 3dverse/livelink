@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { EntityRegistry } from "@livelink.base/scene/EntityRegistry";
+import { EntityRegistry } from "../../sources/scene/EntityRegistry";
 import { createMockScene, makeEntity, MockScene } from "../helpers/mock-scene";
 
 let scene: MockScene;
@@ -14,7 +14,7 @@ beforeEach(() => {
 describe("root entity global transform", () => {
     it("global position equals local position", () => {
         const entity = makeEntity(scene);
-        entity.local_transform = { position: [3, 4, 5] };
+        entity.updateComponent("local_transform", { position: [3, 4, 5] });
 
         const pos = entity.global_transform.position;
 
@@ -27,7 +27,7 @@ describe("root entity global transform", () => {
         const entity = makeEntity(scene);
         // 90° around Z: [0, 0, sin(π/4), cos(π/4)]
         const q: [number, number, number, number] = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
-        entity.local_transform = { orientation: q };
+        entity.updateComponent("local_transform", { orientation: q });
 
         const ori = entity.global_transform.orientation;
 
@@ -39,7 +39,7 @@ describe("root entity global transform", () => {
 
     it("global scale equals local scale", () => {
         const entity = makeEntity(scene);
-        entity.local_transform = { scale: [2, 3, 4] };
+        entity.updateComponent("local_transform", { scale: [2, 3, 4] });
 
         const s = entity.global_transform.scale;
 
@@ -56,8 +56,8 @@ describe("child entity global transform", () => {
         const parent = makeEntity(scene);
         const child = makeEntity(scene, parent);
 
-        parent.local_transform = { position: [10, 0, 0] };
-        child.local_transform = { position: [3, 0, 0] };
+        parent.updateComponent("local_transform", { position: [10, 0, 0] });
+        child.updateComponent("local_transform", { position: [3, 0, 0] });
 
         const pos = child.global_transform.position;
 
@@ -70,8 +70,8 @@ describe("child entity global transform", () => {
         const parent = makeEntity(scene);
         const child = makeEntity(scene, parent);
 
-        parent.local_transform = { scale: [2, 2, 2] };
-        child.local_transform = { scale: [3, 3, 3] };
+        parent.updateComponent("local_transform", { scale: [2, 2, 2] });
+        child.updateComponent("local_transform", { scale: [3, 3, 3] });
 
         const s = child.global_transform.scale;
 
@@ -84,11 +84,11 @@ describe("child entity global transform", () => {
         const parent = makeEntity(scene);
         const child = makeEntity(scene, parent);
 
-        parent.local_transform = { position: [5, 0, 0] };
-        child.local_transform = { position: [1, 0, 0] };
+        parent.updateComponent("local_transform", { position: [5, 0, 0] });
+        child.updateComponent("local_transform", { position: [1, 0, 0] });
         expect(child.global_transform.position[0]).toBeCloseTo(6);
 
-        parent.local_transform = { position: [10, 0, 0] };
+        parent.updateComponent("local_transform", { position: [10, 0, 0] });
         expect(child.global_transform.position[0]).toBeCloseTo(11);
     });
 
@@ -97,8 +97,8 @@ describe("child entity global transform", () => {
         const parent = makeEntity(scene);
         const child = makeEntity(scene, parent);
 
-        parent.local_transform = { position: [5, 0, 0] };
-        child.local_transform = { position: [1, 0, 0] };
+        parent.updateComponent("local_transform", { position: [5, 0, 0] });
+        child.updateComponent("local_transform", { position: [1, 0, 0] });
         expect(child.global_transform.position[0]).toBeCloseTo(6);
 
         let observedDuringEvent = -1;
@@ -125,7 +125,7 @@ describe("setting global transform derives local transform", () => {
         const entity = makeEntity(scene);
         entity.global_transform = { position: [7, 8, 9] };
 
-        const lp = entity.local_transform.position;
+        const lp = entity.getComponent("local_transform")!.position;
 
         expect(lp[0]).toBeCloseTo(7);
         expect(lp[1]).toBeCloseTo(8);
@@ -136,10 +136,10 @@ describe("setting global transform derives local transform", () => {
         const parent = makeEntity(scene);
         const child = makeEntity(scene, parent);
 
-        parent.local_transform = { position: [10, 0, 0] };
+        parent.updateComponent("local_transform", { position: [10, 0, 0] });
         child.global_transform = { position: [15, 0, 0] };
 
-        const lp = child.local_transform.position;
+        const lp = child.getComponent("local_transform")!.position;
 
         expect(lp[0]).toBeCloseTo(5);
         expect(lp[1]).toBeCloseTo(0);
@@ -150,10 +150,10 @@ describe("setting global transform derives local transform", () => {
         const parent = makeEntity(scene);
         const child = makeEntity(scene, parent);
 
-        parent.local_transform = { scale: [4, 4, 4] };
+        parent.updateComponent("local_transform", { scale: [4, 4, 4] });
         child.global_transform = { scale: [8, 8, 8] };
 
-        const ls = child.local_transform.scale;
+        const ls = child.getComponent("local_transform")!.scale;
 
         expect(ls[0]).toBeCloseTo(2);
         expect(ls[1]).toBeCloseTo(2);
@@ -163,17 +163,17 @@ describe("setting global transform derives local transform", () => {
 
 // ---------------------------------------------------------------------------
 
-// The proxy write paths flag descendants through `_markGlobalTransformAsDirty` /
-// `_markLocalTransformAsDirty`; `_setGlobalTransform` and `_set_parent` have to do it themselves.
-// Every test here primes the child's cache first, because an unread child is dirty regardless and
-// would pass without any invalidation at all.
-describe("ancestor invalidation on the non-proxy write paths", () => {
+// Every path writing `local_transform` or the parent drops the entity's cached world transform, and
+// its descendants see the change by their parent's world transform being another object. Every
+// test here primes the child's cache first: an unread child computes regardless, and would pass
+// without any invalidation at all.
+describe("descendants follow every transform write path", () => {
     it("child global transform follows a parent written through the wholesale global_transform setter", () => {
         const parent = makeEntity(scene);
         const child = makeEntity(scene, parent);
 
-        parent.local_transform = { position: [5, 0, 0] };
-        child.local_transform = { position: [1, 0, 0] };
+        parent.updateComponent("local_transform", { position: [5, 0, 0] });
+        child.updateComponent("local_transform", { position: [1, 0, 0] });
         expect(child.global_transform.position[0]).toBeCloseTo(6);
 
         parent.global_transform = { position: [10, 0, 0] };
@@ -187,9 +187,9 @@ describe("ancestor invalidation on the non-proxy write paths", () => {
         const parent = makeEntity(scene, grandparent);
         const child = makeEntity(scene, parent);
 
-        grandparent.local_transform = { position: [5, 0, 0] };
-        parent.local_transform = { position: [1, 0, 0] };
-        child.local_transform = { position: [2, 0, 0] };
+        grandparent.updateComponent("local_transform", { position: [5, 0, 0] });
+        parent.updateComponent("local_transform", { position: [1, 0, 0] });
+        child.updateComponent("local_transform", { position: [2, 0, 0] });
         expect(child.global_transform.position[0]).toBeCloseTo(8);
 
         grandparent.global_transform = { position: [10, 0, 0] };
@@ -201,8 +201,8 @@ describe("ancestor invalidation on the non-proxy write paths", () => {
         const parent = makeEntity(scene);
         const child = makeEntity(scene, parent);
 
-        parent.local_transform = { position: [5, 0, 0] };
-        child.local_transform = { position: [1, 0, 0] };
+        parent.updateComponent("local_transform", { position: [5, 0, 0] });
+        child.updateComponent("local_transform", { position: [1, 0, 0] });
         expect(child.global_transform.position[0]).toBeCloseTo(6);
 
         let observedDuringEvent = -1;
@@ -217,10 +217,9 @@ describe("ancestor invalidation on the non-proxy write paths", () => {
         expect(observedDuringEvent).toBeCloseTo(11);
     });
 
-    it("_setGlobalTransform invalidates descendants without flagging the entity for broadcast", () => {
-        // `EncodedFrameConsumer` applies the other clients' camera poses through this path on every
-        // frame and must not echo them back, so the invalidation here cannot go through
-        // `_markLocalTransformAsDirty`.
+    it("_setGlobalTransform moves descendants without flagging the entity for broadcast", () => {
+        // The other clients' camera poses go through this path on every frame and must not be sent
+        // back.
         const parent = makeEntity(scene);
         const child = makeEntity(scene, parent);
         expect(child.global_transform.position[0]).toBeCloseTo(0);
@@ -236,13 +235,10 @@ describe("ancestor invalidation on the non-proxy write paths", () => {
         const parentB = makeEntity(scene);
         const child = makeEntity(scene, parentA);
 
-        parentA.local_transform = { position: [5, 0, 0] };
-        parentB.local_transform = { position: [100, 0, 0] };
-        child.local_transform = { position: [1, 0, 0] };
+        parentA.updateComponent("local_transform", { position: [5, 0, 0] });
+        parentB.updateComponent("local_transform", { position: [100, 0, 0] });
+        child.updateComponent("local_transform", { position: [1, 0, 0] });
         expect(child.global_transform.position[0]).toBeCloseTo(6);
-        // Leaves both parents on the same update id, so what is exercised below is the reparent
-        // flag and not an incidental mismatch between the ids the child compares.
-        void parentB.global_transform.position;
 
         child._set_parent(parentB);
 
@@ -269,7 +265,7 @@ describe("ls_to_ws matrix", () => {
 
     it("translation appears at indices [12], [13], [14] (column-major)", () => {
         const entity = makeEntity(scene);
-        entity.local_transform = { position: [1, 2, 3] };
+        entity.updateComponent("local_transform", { position: [1, 2, 3] });
 
         const m = entity.ls_to_ws;
 
@@ -280,7 +276,7 @@ describe("ls_to_ws matrix", () => {
 
     it("non-uniform scale appears on the diagonal", () => {
         const entity = makeEntity(scene);
-        entity.local_transform = { scale: [2, 3, 4] };
+        entity.updateComponent("local_transform", { scale: [2, 3, 4] });
 
         const m = entity.ls_to_ws;
 
@@ -292,7 +288,7 @@ describe("ls_to_ws matrix", () => {
     it("90° Z rotation rotates the x-axis to the y-axis (column-major)", () => {
         const entity = makeEntity(scene);
         // [0, 0, sin(π/4), cos(π/4)] = 90° around Z
-        entity.local_transform = { orientation: [0, 0, Math.SQRT1_2, Math.SQRT1_2] };
+        entity.updateComponent("local_transform", { orientation: [0, 0, Math.SQRT1_2, Math.SQRT1_2] });
 
         const m = entity.ls_to_ws;
 
@@ -302,6 +298,39 @@ describe("ls_to_ws matrix", () => {
         // Column 1 (transformed y-axis): should point along -X
         expect(m[4]).toBeCloseTo(-1);
         expect(m[5]).toBeCloseTo(0);
+    });
+});
+
+// ---------------------------------------------------------------------------
+
+describe("ws_to_ls of a transform that cannot be inverted", () => {
+    it("keeps the last valid inverse once the scale drops to zero", () => {
+        const entity = makeEntity(scene);
+        entity.updateComponent("local_transform", { position: [10, 0, 0] });
+        const valid = [...entity.ws_to_ls];
+
+        entity.updateComponent("local_transform", { scale: [0, 0, 0] });
+
+        expect([...entity.ws_to_ls]).toEqual(valid);
+    });
+
+    it("is the identity for a transform never invertible", () => {
+        const entity = makeEntity(scene);
+        entity.updateComponent("local_transform", { scale: [0, 0, 0] });
+
+        expect([...entity.ws_to_ls]).toEqual([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    });
+
+    it("lets a child under a parent scaled to zero be moved by its global position", () => {
+        const parent = makeEntity(scene);
+        const child = makeEntity(scene, parent);
+        parent.updateComponent("local_transform", { scale: [0, 0, 0] });
+
+        child.global_transform = { position: [1, 2, 3] };
+        parent._setGlobalTransform({ global_transform: { position: [4, 5, 6] }, emitter: null });
+        child._setGlobalTransform({ global_transform: { position: [1, 2, 3] }, emitter: null });
+
+        expect(child.getComponent("local_transform")!.position.every(Number.isFinite)).toBe(true);
     });
 });
 
@@ -336,7 +365,7 @@ describe("global_aabb", () => {
 
     it("translation moves the aabb center", () => {
         const entity = makeEntity(scene);
-        entity.local_transform = { position: [5, 0, 0] };
+        entity.updateComponent("local_transform", { position: [5, 0, 0] });
         const { center, min, max } = entity.global_aabb;
 
         expect(center[0]).toBeCloseTo(5);
@@ -346,7 +375,7 @@ describe("global_aabb", () => {
 
     it("uniform scale grows the aabb and its longest_edge_length", () => {
         const entity = makeEntity(scene);
-        entity.local_transform = { scale: [3, 3, 3] };
+        entity.updateComponent("local_transform", { scale: [3, 3, 3] });
         const aabb = entity.global_aabb;
 
         expect(aabb.min[0]).toBeCloseTo(-3);
@@ -358,26 +387,6 @@ describe("global_aabb", () => {
 // ---------------------------------------------------------------------------
 
 describe("dirty tracking via transforms", () => {
-    it("mutating local_transform.position marks local_transform dirty", () => {
-        const entity = makeEntity(scene);
-        entity.local_transform.position[0] = 5;
-
-        const commands = registry._flushDirtyEntities();
-
-        expect(commands).toHaveLength(1);
-        expect(commands[0].dirty_components).toContain("local_transform");
-    });
-
-    it("assigning local_transform marks local_transform dirty", () => {
-        const entity = makeEntity(scene);
-        entity.local_transform = { position: [1, 2, 3] };
-
-        const commands = registry._flushDirtyEntities();
-
-        expect(commands).toHaveLength(1);
-        expect(commands[0].dirty_components).toContain("local_transform");
-    });
-
     it("assigning global_transform marks local_transform dirty", () => {
         const entity = makeEntity(scene);
         entity.global_transform = { position: [5, 0, 0] };
@@ -388,77 +397,128 @@ describe("dirty tracking via transforms", () => {
         expect(commands[0].dirty_components).toContain("local_transform");
     });
 
-    it("mutating global_transform.position through the proxy marks local_transform dirty", () => {
+    it("assigning global_transform gives an entity without local_transform one", () => {
         const entity = makeEntity(scene);
-        entity.global_transform.position[0] = 7;
+        expect(entity.getComponent("local_transform")).toBeUndefined();
 
-        const commands = registry._flushDirtyEntities();
+        entity.global_transform = { position: [5, 0, 0] };
 
-        expect(commands).toHaveLength(1);
-        expect(commands[0].dirty_components).toContain("local_transform");
+        expect(entity.getComponent("local_transform")!.position[0]).toBeCloseTo(5);
     });
 
-    it("dirty state is cleared after _flushDirtyEntities()", () => {
+    it("mutate-then-flag refreshes the global transform", () => {
         const entity = makeEntity(scene);
-        entity.local_transform = { position: [1, 0, 0] };
-        registry._flushDirtyEntities();
+        entity.updateComponent("local_transform", { position: [1, 0, 0] });
+        expect(entity.global_transform.position[0]).toBeCloseTo(1);
 
-        expect(registry._flushDirtyEntities()).toHaveLength(0);
+        entity.getComponent("local_transform")!.position[0] = 4;
+        entity.updateComponent("local_transform");
+
+        expect(entity.global_transform.position[0]).toBeCloseTo(4);
+    });
+
+    it("deleting local_transform resets the global transform to the identity", () => {
+        const entity = makeEntity(scene);
+        entity.updateComponent("local_transform", { position: [1, 2, 3] });
+        expect(entity.global_transform.position[0]).toBeCloseTo(1);
+
+        entity.deleteComponent("local_transform");
+
+        expect(entity.global_transform.position).toEqual([0, 0, 0]);
     });
 });
 
 // ---------------------------------------------------------------------------
 
-describe("mutate-then-flag on the raw stored local_transform", () => {
-    // `getComponent` returns the raw stored value, bypassing the transform proxies: flagging must
-    // re-sync the two rotation representations and the derived global transform.
+describe("world transform cache", () => {
+    it("returns the same frozen transform while nothing changed", () => {
+        const parent = makeEntity(scene);
+        const child = makeEntity(scene, parent);
+        parent.updateComponent("local_transform", { position: [1, 0, 0] });
 
-    it("re-syncs eulerOrientation and the global transform when orientation was mutated", () => {
-        const entity = makeEntity(scene);
+        const first = child.global_transform;
 
-        const raw = entity.getComponent("local_transform")!;
-        // 90° around Z, mutated element-wise (the transform proxies capture the array references).
-        raw.orientation[2] = Math.SQRT1_2;
-        raw.orientation[3] = Math.SQRT1_2;
-        entity.updateComponent("local_transform");
-
-        expect(raw.eulerOrientation[2]).toBeCloseTo(90, 4);
-        // The proxy view reads the same live array.
-        expect(entity.local_transform.eulerOrientation[2]).toBeCloseTo(90, 4);
-
-        // The global transform was flagged dirty and reflects the new rotation.
-        const ori = entity.global_transform.orientation;
-        expect(ori[2]).toBeCloseTo(Math.SQRT1_2);
-        expect(ori[3]).toBeCloseTo(Math.SQRT1_2);
+        expect(child.global_transform).toBe(first);
+        expect(Object.isFrozen(first)).toBe(true);
+        expect(Object.isFrozen(first.position)).toBe(true);
     });
 
-    it("re-syncs orientation when eulerOrientation was mutated", () => {
-        const entity = makeEntity(scene);
+    it("recomputes a child once its parent moved, and only then", () => {
+        const parent = makeEntity(scene);
+        const child = makeEntity(scene, parent);
+        const before = child.global_transform;
 
-        const raw = entity.getComponent("local_transform")!;
-        raw.eulerOrientation[2] = 90;
-        entity.updateComponent("local_transform");
+        parent.updateComponent("local_transform", { position: [3, 0, 0] });
+        const after = child.global_transform;
 
-        expect(raw.orientation[2]).toBeCloseTo(Math.SQRT1_2, 4);
-        expect(raw.orientation[3]).toBeCloseTo(Math.SQRT1_2, 4);
+        expect(after).not.toBe(before);
+        expect(after.position[0]).toBeCloseTo(3);
+        expect(child.global_transform).toBe(after);
     });
 
-    it("attributes a raw euler mutation correctly after a server-driven update", () => {
+    it("keeps a sibling's cache when another sibling moves", () => {
+        const parent = makeEntity(scene);
+        const moved = makeEntity(scene, parent);
+        const still = makeEntity(scene, parent);
+        const before = still.global_transform;
+
+        moved.updateComponent("local_transform", { position: [3, 0, 0] });
+
+        expect(still.global_transform).toBe(before);
+    });
+});
+
+// ---------------------------------------------------------------------------
+
+describe("global euler angles", () => {
+    it("come back as set while they describe the orientation", () => {
         const entity = makeEntity(scene);
 
-        // Server-driven update rotates via the quaternion (routed through _setLocalTransform).
+        // 180° around X and around Z together equal 180° around Y: the angles set are kept.
+        entity.global_transform = { eulerOrientation: [180, 0, 180] };
+
+        expect(entity.global_transform.eulerOrientation).toEqual([180, 0, 180]);
+    });
+
+    it("are derived from the orientation once it no longer matches them", () => {
+        const entity = makeEntity(scene);
+        entity.global_transform = { eulerOrientation: [0, 0, 45] };
+
+        entity.global_transform = { orientation: [0, 0, Math.SQRT1_2, Math.SQRT1_2] };
+
+        expect(entity.global_transform.eulerOrientation[2]).toBeCloseTo(90);
+    });
+});
+
+// ---------------------------------------------------------------------------
+
+describe("server updates of local_transform", () => {
+    it("derive the euler angles of a quaternion sent alone, in the arrays callers hold", () => {
+        const entity = makeEntity(scene);
+        entity.updateComponent("local_transform", { position: [0, 0, 0] });
+        const euler = entity.getComponent("local_transform")!.eulerOrientation;
+
         entity._applyComponentsUpdate({
             components: { local_transform: { orientation: [0, 0, Math.SQRT1_2, Math.SQRT1_2] } },
             dispatch_event: false,
         });
 
-        // The caller then mutates the euler representation: it must win over the server quat.
-        const raw = entity.getComponent("local_transform")!;
-        raw.eulerOrientation[2] = 45;
-        entity.updateComponent("local_transform");
+        expect(entity.getComponent("local_transform")!.eulerOrientation).toBe(euler);
+        expect(euler[2]).toBeCloseTo(90);
+    });
+});
 
-        expect(raw.eulerOrientation[2]).toBeCloseTo(45, 4);
-        expect(raw.orientation[2]).toBeCloseTo(Math.sin(Math.PI / 8), 4);
-        expect(raw.orientation[3]).toBeCloseTo(Math.cos(Math.PI / 8), 4);
+// ---------------------------------------------------------------------------
+
+describe("_setGlobalTransform", () => {
+    it("dispatches the update with its emitter", () => {
+        const entity = makeEntity(scene);
+        const emitters: Array<unknown> = [];
+        entity.addEventListener("on-entity-updated", event => emitters.push(event.emitter));
+
+        entity._setGlobalTransform({ global_transform: { position: [1, 2, 3] }, emitter: null });
+
+        expect(emitters).toEqual([null]);
+        expect(entity.getComponent("local_transform")!.position).toEqual([1, 2, 3]);
     });
 });
