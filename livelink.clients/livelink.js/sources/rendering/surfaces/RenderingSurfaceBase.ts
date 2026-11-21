@@ -1,5 +1,5 @@
 //------------------------------------------------------------------------------
-import type { Commands, Vec2 } from "@3dverse/livelink.core";
+import type { Vec2 } from "@3dverse/livelink.core";
 import { TypedEventTarget } from "@livelink.base/TypedEventTarget";
 import { Rect } from "@livelink.base/rendering/surfaces/Rect";
 import { RelativeRect } from "@livelink.base/rendering/surfaces/RelativeRect";
@@ -164,34 +164,6 @@ export abstract class RenderingSurfaceBase extends TypedEventTarget<RenderingSur
         if (index !== -1) {
             this.viewports.splice(index, 1);
         }
-    }
-
-    /**
-     * @internal
-     * Returns the viewport configurations for the current surface.
-     */
-    _getViewportConfigs({
-        width,
-        height,
-    }: {
-        width: number;
-        height: number;
-    }): Array<Commands.ViewportConfig & { z_index: number }> {
-        if (!this.isValid()) {
-            throw new Error("Invalid config");
-        }
-
-        const offset_in_remote_surface = [this.relative_rect.left * width, this.relative_rect.top * height];
-
-        return this.viewports.map(viewport => ({
-            camera_rtid: viewport.camera_projection!.camera_entity.rtid,
-            left: (offset_in_remote_surface[0] + viewport.relative_rect.left * this.width) / width,
-            top: (offset_in_remote_surface[1] + viewport.relative_rect.top * this.height) / height,
-            width: viewport.width / width,
-            height: viewport.height / height,
-            render_target_index: viewport.render_target_index,
-            z_index: viewport.z_index,
-        }));
     }
 
     /**

@@ -1,11 +1,14 @@
 //------------------------------------------------------------------------------
-import type { ActivityWatcher, Commands, Events, LivelinkCore } from "@3dverse/livelink.core";
+import type { ActivityWatcher, Commands, Enums, Events, LivelinkCore, Vec2, Vec2u16 } from "@3dverse/livelink.core";
 import { DynamicLoader } from "@3dverse/livelink.core";
 
 //------------------------------------------------------------------------------
 import type { LivelinkInstance } from "./LivelinkInstance";
 import { getApiUrl, setApiUrl } from "./config/api";
 import { computeIntervalInMs } from "./rates";
+import type { EncodedFrameConsumer } from "./rendering/streaming/EncodedFrameConsumer";
+import type { FrameViewport } from "./rendering/streaming/FrameViewport";
+import { RemoteStream } from "./rendering/streaming/RemoteStream";
 import type { SceneBase } from "./scene/Scene";
 import type { Entity } from "./scene/Entity";
 import type { Session } from "./session/Session";
@@ -80,11 +83,13 @@ export type UpdateLoopRates = {
  * Shared implementation of a livelink client facade.
  *
  * Owns the connection to the core, the wiring of the core event listeners to the session and the
- * scene, and the update/broadcast loop that flushes dirty entities and scene settings to the
- * server.
+ * scene, the update/broadcast loop that flushes dirty entities and scene settings to the server,
+ * and the stream with the renderer, whatever the codec (see {@link setFrameLayout},
+ * {@link configureRemoteServer}, {@link setEncodedFrameConsumer} and {@link startStreaming}).
  *
  * Each SDK derives its own facade from this class:
- * - the browser SDK adds the streaming, rendering and input layers,
+ * - the browser SDK adds what it does with the stream (decoding, drawing on canvases laid out in
+ *   the frame, audio) and the input devices,
  * - the headless agent SDK exposes it almost as-is.
  *
  * @category Main
@@ -142,6 +147,11 @@ export abstract class LivelinkBase<
     #disconnected: boolean = false;
 
     /**
+     * The stream with the renderer.
+     */
+    readonly #stream: RemoteStream;
+
+    /**
      * The activity watcher disconnects the session if no activity is detected for a certain amount
      * of time.
      */
@@ -154,6 +164,29 @@ export abstract class LivelinkBase<
      */
     get latency(): number {
         return this.#core.latency;
+    }
+
+    /**
+     * The delta time in milliseconds between the two latest received frames, from their renderer
+     * timestamps.
+     */
+    get frame_dt(): number {
+        return this.#stream.frame_dt;
+    }
+
+    /**
+     * The dimensions of the frame the renderer streams, padded for the codec.
+     */
+    get frame_dimensions(): Vec2u16 {
+        return this.#stream.frame_dimensions;
+    }
+
+    /**
+     * @internal
+     * The input devices this client can send the state of.
+     */
+    protected get _supported_devices(): Commands.SupportedDevices {
+        return { keyboard: false, mouse: false, gamepad: false, hololens: false, touchscreen: false };
     }
 
     /**
@@ -179,6 +212,11 @@ export abstract class LivelinkBase<
         this.session = session;
         this.#core = new DynamicLoader.Core();
         this.scene = this._createScene({ core: this.#core });
+        this.#stream = new RemoteStream({
+            core: this.#core,
+            session: this.session,
+            entity_registry: this.scene._entity_registry,
+        });
     }
 
     /**
@@ -236,7 +274,96 @@ export abstract class LivelinkBase<
         this._uninstallCoreEventListeners();
         this._stopUpdateLoop();
 
+        this.#core.removeEventListener("on-frame-received", this.#onFrameReceived);
+        this.#stream.release();
+
         await this.#core.disconnect();
+    }
+
+    /**
+     * Set the viewports of the frame the renderer streams.
+     *
+     * Once streaming, the renderer is resized when the frame dimensions change, and given the new
+     * viewports.
+     *
+     * @param params
+     * @param params.viewports The viewports, back to front. Their rects are in pixels, in the frame.
+     * @param params.size The size of the frame's content in pixels. Defaults to the viewports'
+     * extent, from the frame's origin to their furthest right and bottom edges.
+     *
+     * @returns The frame dimensions: the size rounded up to what the codec encodes.
+     */
+    setFrameLayout({ viewports, size }: { viewports: ReadonlyArray<FrameViewport>; size?: Vec2 }): Vec2u16 {
+        return this.#stream.setFrameLayout({ viewports, size });
+    }
+
+    /**
+     * Configure the remote server with the desired codec, for the current frame layout.
+     *
+     * @param params
+     * @param params.codec The codec to use for encoding the frames.
+     *
+     * @returns A promise to the client configuration response.
+     */
+    async configureRemoteServer({
+        codec = "h264",
+    }: {
+        codec?: Enums.CodecType;
+    }): Promise<Commands.ClientConfigResponse> {
+        return await this.#stream.configure({ codec, supported_devices: this._supported_devices });
+    }
+
+    /**
+     * Check if the client is configured.
+     */
+    isConfigured(): boolean {
+        return this.#stream.isConfigured();
+    }
+
+    /**
+     * Set the encoded frame consumer.
+     *
+     * @throws If the client is not configured.
+     */
+    async setEncodedFrameConsumer({
+        encoded_frame_consumer,
+    }: {
+        encoded_frame_consumer: EncodedFrameConsumer;
+    }): Promise<void> {
+        await this.#stream.setEncodedFrameConsumer({ encoded_frame_consumer });
+    }
+
+    /**
+     * Start streaming the frames, and the loops flushing the changes to the server.
+     *
+     * @param rates The rates at which the changes are flushed to the server.
+     *
+     * @throws If the client is not configured.
+     * @throws RangeError if a rate falls outside the `(0, 125]` range.
+     */
+    startStreaming(rates: UpdateLoopRates = {}): void {
+        if (!this.isConfigured()) {
+            throw new Error("The Livelink instance is not configured yet");
+        }
+
+        this.#core.addEventListener("on-frame-received", this.#onFrameReceived);
+        this.#stream.start();
+
+        this._startUpdateLoop(rates);
+    }
+
+    /**
+     * Ask the renderer to stop sending frames, e.g. while they cannot be shown.
+     */
+    suspendStreaming(): void {
+        this.#stream.suspend();
+    }
+
+    /**
+     * Ask the renderer to send frames again.
+     */
+    resumeStreaming(): void {
+        this.#stream.resume();
     }
 
     /**
@@ -377,6 +504,21 @@ export abstract class LivelinkBase<
         if (Object.keys(updated_settings).length > 0) {
             this.#core.updateSceneSettings({ updated_settings, persist: true });
         }
+    };
+
+    /**
+     * @internal
+     * Hand a received frame, with its meta data, to the encoded frame consumer.
+     */
+    protected _onFrameReceived(event: Events.FrameReceivedEvent): void {
+        this.#stream.onFrameReceived(event);
+    }
+
+    /**
+     *
+     */
+    #onFrameReceived = (event: Events.FrameReceivedEvent): void => {
+        this._onFrameReceived(event);
     };
 
     /**

@@ -1,25 +1,12 @@
 //------------------------------------------------------------------------------
-import type {
-    Enums,
-    Commands,
-    Events,
-    LivelinkCore,
-    Mat4,
-    Quat,
-    Queries,
-    UUID,
-    Vec2i,
-    Vec3,
-} from "@3dverse/livelink.core";
+import type { Commands, Events, LivelinkCore, Queries, UUID, Vec2i } from "@3dverse/livelink.core";
 import { DynamicLoader } from "@3dverse/livelink.core";
 import { LivelinkBase, type LivelinkProgressCallback, type UpdateLoopRates } from "@livelink.base/LivelinkBase";
 import type { SessionSelector } from "@livelink.base/session/Session";
 import type { SessionInfo } from "@livelink.base/session/SessionInfo";
 
 //------------------------------------------------------------------------------
-import type { EncodedFrameConsumer } from "@livelink.base/rendering/streaming/EncodedFrameConsumer";
 import type { DecodedFrameConsumer } from "@livelink.base/rendering/streaming/DecodedFrameConsumer";
-import type { FrameMetaData } from "@livelink.base/rendering/streaming/FrameMetaData";
 import { RemoteFrameProxy, type DecodedPixels } from "./rendering/streaming/RemoteFrameProxy";
 import { Viewport } from "./rendering/camera/Viewport";
 
@@ -232,19 +219,9 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
     }
 
     /**
-     * The codec used by the renderer.
-     */
-    #codec: Enums.CodecType | null = null;
-
-    /**
      * The rendering surface as seen by the renderer.
      */
     #remote_frame_proxy = new RemoteFrameProxy(this);
-
-    /**
-     * User provided frame consumer designed to receive the encoded frames sent by the renderer.
-     */
-    #encoded_frame_consumer: EncodedFrameConsumer | null = null;
 
     /**
      * The audio player used to play the audio stream received from the server.
@@ -267,16 +244,6 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
     #gamepads_registry: GamepadsRegistry;
 
     /**
-     * The renderer timestamp in miliseconds of the latest received frame.
-     */
-    #frame_timestamp_in_ms: number = 0;
-
-    /**
-     * The delta time in miliseconds between the two latest received frames based on renderer timestamp.
-     */
-    #frame_dt_in_ms: number = 0;
-
-    /**
      * The default internal implementation of the {@link DecodedFrameConsumer} interface.
      *
      * If no custom decoded frame consumer is needed, this can be passed to instanciate {@link EncodedFrameConsumer}
@@ -284,13 +251,6 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
      */
     get default_decoded_frame_consumer(): DecodedFrameConsumer<DecodedPixels> {
         return this.#remote_frame_proxy;
-    }
-
-    /**
-     * The delta time in miliseconds between the two latest received frames based on renderer timestamp.
-     */
-    get frame_dt(): number {
-        return this.#frame_dt_in_ms;
     }
 
     /**
@@ -333,10 +293,6 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
 
         this.#uninstallStreamEventListeners();
 
-        if (this.#encoded_frame_consumer !== null) {
-            this.#encoded_frame_consumer.release();
-        }
-
         this.#remote_frame_proxy.release();
         this.#audio_player?.release();
 
@@ -365,67 +321,15 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
     }
 
     /**
-     * Configure the remote server with the desired codec.
-     *
-     * The viewports must have been added using {@link Livelink.addViewports} before calling this
-     * method.
-     *
-     * @param params
-     * @param params.codec The codec to use for encoding the frames.
-     *
-     * @returns A promise to the client configuration response.
-     */
-    async configureRemoteServer({
-        codec = "h264",
-    }: {
-        codec?: Enums.CodecType;
-    }): Promise<Commands.ClientConfigResponse> {
-        const client_config: Commands.ClientConfig = {
-            remote_canvas_size: this.#remote_frame_proxy._computeRemoteCanvasSize({ codec }),
-            encoder_config: { codec, profile: "main", frame_rate: 60, lossy: true },
-            supported_devices: { keyboard: true, mouse: true, gamepad: true, hololens: false, touchscreen: false },
-        };
-
-        console.debug("Initial surface size", this.#remote_frame_proxy.dimensions);
-        const res = await this._core.configureClient({ client_config });
-
-        this.#codec = res.codec;
-        return res;
-    }
-
-    /**
-     * Check if the client is configured.
-     */
-    isConfigured(): boolean {
-        return this.#codec !== null;
-    }
-
-    /**
-     * Set the encoded frame consumer.
-     */
-    async setEncodedFrameConsumer({
-        encoded_frame_consumer,
-    }: {
-        encoded_frame_consumer: EncodedFrameConsumer;
-    }): Promise<void> {
-        if (this.#codec === null) {
-            throw new Error("Client not configured.");
-        }
-
-        this.#encoded_frame_consumer = await encoded_frame_consumer.configure({
-            codec: this.#codec,
-            frame_dimensions: this.#remote_frame_proxy.dimensions,
-        });
-    }
-
-    /**
-     * Start streaming the viewports from the server.
+     * Start streaming the viewports from the server, playing its audio, and pausing the stream
+     * while the page is hidden.
      *
      * @param rates The rates at which the changes are flushed to the server.
      *
+     * @throws If the client is not configured.
      * @throws RangeError if a rate falls outside the `(0, 125]` range.
      */
-    startStreaming(rates: UpdateLoopRates = {}): void {
+    override startStreaming(rates: UpdateLoopRates = {}): void {
         if (!this.isConfigured()) {
             throw new Error("The Livelink instance is not configured yet");
         }
@@ -435,13 +339,11 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
         this.#installStreamEventListeners();
         this.#remote_frame_proxy.init();
 
-        if (typeof document !== "undefined") {
-            this.#onVisibilityChange();
-        } else {
-            this._core.resume();
-        }
+        super.startStreaming(rates);
 
-        this._startUpdateLoop(rates);
+        if (typeof document !== "undefined" && document.hidden) {
+            this.suspendStreaming();
+        }
     }
 
     /**
@@ -486,29 +388,6 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
      */
     _sendInput({ input_state }: { input_state: Commands.InputStateData }): void {
         this._core.sendInputState({ input_state });
-    }
-
-    /**
-     * @internal
-     */
-    async _resize({ size }: { size: Vec2i }): Promise<void> {
-        console.debug("🙏 Requesting remote resize", size);
-        const { size: remote_size } = await this._core.resize({ size });
-
-        if (remote_size[0] === size[0] && remote_size[1] === size[1]) {
-            console.debug("✅ Remote resize acknowledged", remote_size);
-        } else {
-            console.debug("⚠️ Remote unchanged", remote_size);
-        }
-
-        this.#encoded_frame_consumer?.resize({ frame_dimensions: remote_size });
-    }
-
-    /**
-     * @internal
-     */
-    _setViewports({ viewport_configs }: { viewport_configs: Array<Commands.ViewportConfig> }): void {
-        this._core.setViewports({ viewport_configs });
     }
 
     /**
@@ -579,10 +458,27 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
     }
 
     /**
-     * Install event listeners for the stream (audio and video)
+     * @internal
+     * The browser sends the state of the keyboard, the mouse and the gamepads.
+     */
+    protected override get _supported_devices(): Commands.SupportedDevices {
+        return { keyboard: true, mouse: true, gamepad: true, hololens: false, touchscreen: false };
+    }
+
+    /**
+     * @internal
+     * The frames also carry the clients' meta data: their cursors and the cameras they view the
+     * scene through.
+     */
+    protected override _onFrameReceived(event: Events.FrameReceivedEvent): void {
+        this.session._updateClients({ client_data: event.meta_data.clients });
+        super._onFrameReceived(event);
+    }
+
+    /**
+     * Install event listeners for the stream (audio and page visibility)
      */
     #installStreamEventListeners(): void {
-        this._core.addEventListener("on-frame-received", this.#onFrameReceived);
         this._core.addEventListener("on-audio-received", this.#onAudioReceived);
 
         if (BROWSER_ENV) {
@@ -591,141 +487,14 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
     }
 
     /**
-     * Uninstall event listeners for the stream (audio and video)
+     * Uninstall event listeners for the stream (audio and page visibility)
      */
     #uninstallStreamEventListeners(): void {
-        this._core.removeEventListener("on-frame-received", this.#onFrameReceived);
         this._core.removeEventListener("on-audio-received", this.#onAudioReceived);
 
         if (BROWSER_ENV) {
             document.removeEventListener("visibilitychange", this.#onVisibilityChange);
         }
-    }
-
-    /**
-     *
-     */
-    #onFrameReceived = ({ encoded_frame, meta_data: raw_frame_meta_data }: Events.FrameReceivedEvent): void => {
-        this.session._updateClients({ client_data: raw_frame_meta_data.clients });
-        const meta_data = this.#convertRawFrameMetaData({ raw_frame_meta_data });
-
-        this.#updateFrameDeltaTime(raw_frame_meta_data.renderer_timestamp);
-
-        this.#encoded_frame_consumer!.consumeEncodedFrame({
-            encoded_frame: { video_stream: encoded_frame, meta_data },
-        });
-    };
-
-    /**
-     * The meta data of a frame, from the raw meta data the renderer sends with it. Cameras the
-     * scene does not know are skipped, and so are the other clients' views of the cameras this
-     * client controls: their pose is known here first.
-     */
-    #convertRawFrameMetaData({ raw_frame_meta_data }: { raw_frame_meta_data: Events.RawFrameMetaData }): FrameMetaData {
-        const meta_data: FrameMetaData = {
-            renderer_timestamp: raw_frame_meta_data.renderer_timestamp,
-            frame_counter: raw_frame_meta_data.frame_counter,
-            current_client_cameras: [],
-            other_clients_cameras: [],
-        };
-
-        for (const client_meta_data of raw_frame_meta_data.clients) {
-            const is_current_client = client_meta_data.client_id === this.session.client_id;
-
-            for (const { camera_rtid, ws_from_ls } of client_meta_data.viewports) {
-                const camera_entity = this.scene._entity_registry.get({ entity_rtid: camera_rtid });
-                if (!camera_entity) {
-                    continue;
-                }
-
-                const frame_camera_transform = {
-                    camera_entity,
-                    world_from_view_matrix: ws_from_ls,
-                    world_position: this.#worldPosition(ws_from_ls),
-                    world_orientation: this.#worldQuaternion(ws_from_ls),
-                };
-
-                if (is_current_client) {
-                    meta_data.current_client_cameras.push(frame_camera_transform);
-                    continue;
-                }
-
-                const viewport = this.viewports.find(v => v.camera_projection?.camera_entity.rtid === camera_rtid);
-                if (viewport?.is_camera_controlled_by_current_client) {
-                    continue;
-                }
-
-                meta_data.other_clients_cameras.push({
-                    ...frame_camera_transform,
-                    client: this.session.getClient(client_meta_data),
-                });
-            }
-        }
-
-        return meta_data;
-    }
-
-    /**
-     * The camera's world position, from its world matrix.
-     */
-    #worldPosition(worldMatrix: Mat4): Vec3 {
-        return [worldMatrix[12], worldMatrix[13], worldMatrix[14]];
-    }
-
-    /**
-     * The camera's world orientation, from its world matrix.
-     */
-    #worldQuaternion(worldMatrix: Mat4): Quat {
-        const quaternion = [0, 0, 0, 0];
-        const m11 = worldMatrix[0];
-        const m12 = worldMatrix[1];
-        const m13 = worldMatrix[2];
-
-        const m21 = worldMatrix[4];
-        const m22 = worldMatrix[5];
-        const m23 = worldMatrix[6];
-
-        const m31 = worldMatrix[8];
-        const m32 = worldMatrix[9];
-        const m33 = worldMatrix[10];
-
-        const trace = m11 + m22 + m33;
-
-        if (trace > 0) {
-            const s = 0.5 / Math.sqrt(trace + 1.0);
-            quaternion[3] = 0.25 / s;
-            quaternion[0] = (m23 - m32) * s;
-            quaternion[1] = (m31 - m13) * s;
-            quaternion[2] = (m12 - m21) * s;
-        } else if (m11 > m22 && m11 > m33) {
-            const s = 2.0 * Math.sqrt(1.0 + m11 - m22 - m33);
-            quaternion[3] = (m23 - m32) / s;
-            quaternion[0] = 0.25 * s;
-            quaternion[1] = (m12 + m21) / s;
-            quaternion[2] = (m13 + m31) / s;
-        } else if (m22 > m33) {
-            const s = 2.0 * Math.sqrt(1.0 + m22 - m11 - m33);
-            quaternion[3] = (m31 - m13) / s;
-            quaternion[0] = (m12 + m21) / s;
-            quaternion[1] = 0.25 * s;
-            quaternion[2] = (m23 + m32) / s;
-        } else {
-            const s = 2.0 * Math.sqrt(1.0 + m33 - m11 - m22);
-            quaternion[3] = (m12 - m21) / s;
-            quaternion[0] = (m13 + m31) / s;
-            quaternion[1] = (m23 + m32) / s;
-            quaternion[2] = 0.25 * s;
-        }
-
-        return quaternion as Quat;
-    }
-
-    /**
-     *
-     */
-    #updateFrameDeltaTime(renderer_timestamp: number): void {
-        this.#frame_dt_in_ms = renderer_timestamp - this.#frame_timestamp_in_ms;
-        this.#frame_timestamp_in_ms = renderer_timestamp;
     }
 
     /**
@@ -740,9 +509,9 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
      */
     #onVisibilityChange = (): void => {
         if (document.hidden) {
-            this._core.suspend();
+            this.suspendStreaming();
         } else {
-            this._core.resume();
+            this.resumeStreaming();
         }
     };
 

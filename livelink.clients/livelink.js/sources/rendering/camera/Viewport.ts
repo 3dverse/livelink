@@ -97,7 +97,24 @@ export class Viewport extends TypedEventTarget<ViewportEvents> {
     /**
      * Whether the attached camera is controlled by the current client.
      */
-    is_camera_controlled_by_current_client: boolean = false;
+    #is_camera_controlled_by_current_client: boolean = false;
+
+    /**
+     * Whether the attached camera is controlled by the current client, e.g. through a camera
+     * controller. The poses other clients report for it are then not applied.
+     */
+    get is_camera_controlled_by_current_client(): boolean {
+        return this.#is_camera_controlled_by_current_client;
+    }
+
+    /**
+     * Whether the attached camera is controlled by the current client. Changing it updates the
+     * frame layout.
+     */
+    set is_camera_controlled_by_current_client(is_controlled: boolean) {
+        this.#is_camera_controlled_by_current_client = is_controlled;
+        this.#core._refreshViewports();
+    }
 
     /**
      * The rendering surface on which the viewport is displayed.

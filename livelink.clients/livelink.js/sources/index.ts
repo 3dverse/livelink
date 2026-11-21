@@ -53,6 +53,7 @@ export * from "@livelink.base/rendering/streaming/EncodedFrameConsumer";
 export * from "@livelink.base/rendering/streaming/DecodedFrame";
 export * from "@livelink.base/rendering/streaming/DecodedFrameConsumer";
 export * from "@livelink.base/rendering/streaming/FrameDecoder";
+export * from "@livelink.base/rendering/streaming/FrameViewport";
 export * from "./rendering/streaming/SoftwareDecoder";
 export * from "./rendering/streaming/WebCodecsDecoder";
 export type { DecodedPixels } from "./rendering/streaming/RemoteFrameProxy";
