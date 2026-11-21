@@ -479,6 +479,44 @@ client.end();
 
 Updates made through `updateComponent()` are batched and sent to the server automatically (30 updates/s, persisted once per second by default — tune with the `headless_client` option of the agent config).
 
+## Streaming and capturing images
+
+An agent joined with `is_headless: false` streams like any client: it sets the frame layout, configures the remote server with a codec, and hands the encoded frames to a consumer, an `EncodedFrameConsumer` of its own (to record or decode video) or the `ImageFrameConsumer`. With the image codecs, `"jpeg"` and `"png"`, the renderer renders only the frames requested, each a complete image:
+
+```typescript
+import { ImageFrameConsumer, Livelink, Rect } from "@3dverse/livelink-agent";
+
+const livelink = await Livelink.join({ session, is_headless: false });
+
+// The renderer serves a client nothing, entity creation included, until it is configured:
+// size the frame and configure first.
+livelink.setFrameLayout({ viewports: [], size: [1280, 720] });
+await livelink.configureRemoteServer({ codec: "jpeg" });
+const consumer = new ImageFrameConsumer({ livelink });
+await livelink.setEncodedFrameConsumer({ encoded_frame_consumer: consumer });
+livelink.startStreaming();
+
+const camera_entity = await livelink.scene.newEntity({
+  name: "capture-camera",
+  components: {
+    local_transform: { position: [0, 1.5, 4] },
+    camera: { renderGraphRef: "398ee642-030a-45e7-95df-7147f6c43392", dataJSON: {} }, // the default render graph
+    perspective_lens: {},
+  },
+  options: { delete_on_client_disconnection: true },
+});
+livelink.setFrameLayout({ viewports: [{ camera_entity, rect: new Rect({ width: 1280, height: 720 }) }] });
+
+await livelink.scene.waitForAssetsLoaded();
+const { image, codec, meta_data } = await consumer.capture({ timeout_ms: 30_000 });
+```
+
+- An image frame is padded to multiples of 8 pixels only: a layout of such a size is captured as is. Video frames are padded to multiples of 32 (64 for H.265).
+- The renderer renders what it has: `waitForAssetsLoaded` waits until it reports no scene, request or payload (shaders, meshes, textures) loading. It has no timeout: race it against your own.
+- A frame answers every capture waiting for it: captures requested close together may resolve with the same image.
+- The lighting comes from the camera's render graph settings (`camera.dataJSON`: `gradient`, `atmosphere`, `reflectAtmosphere`, `ambientIntensity`...), not from the scene settings.
+- Disconnecting rejects the pending captures. This needs a renderer supporting image clients.
+
 ## Restarting an agent
 
 `agent.stop()` leaves every session and halts the watch loop, but the agent object stays usable: `agent.start()` attaches a fresh wave using the same config, and listeners added with `agent.addEventListener` survive the cycle. Starting an already-started agent throws.

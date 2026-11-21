@@ -57,6 +57,21 @@ class FakeCore extends EventTarget {
         this.calls.push("suspend");
     }
 
+    captureFrame(): void {
+        this.calls.push("captureFrame");
+    }
+
+    // As the core does, the updates are sent once the editor connection is awaited: a tick later.
+    async updateEntities(): Promise<void> {
+        await Promise.resolve();
+        this.calls.push("updateEntities");
+    }
+
+    async updateSceneSettings(): Promise<void> {
+        await Promise.resolve();
+        this.calls.push("updateSceneSettings");
+    }
+
     async disconnect(): Promise<void> {}
 }
 
@@ -153,6 +168,26 @@ describe("configuring the remote server", () => {
 
         expect(core.client_configs[0].remote_canvas_size).toEqual([128, 64]);
         expect(livelink.setFrameLayout({ viewports: [], size: [130, 50] })).toEqual([192, 64]);
+    });
+
+    it("pads an image only to multiples of 8, so a capture keeps the size asked", async () => {
+        fullFrame({ width: 1280, height: 720 });
+
+        await livelink.configureRemoteServer({ codec: "jpeg" });
+
+        expect(core.client_configs[0].remote_canvas_size).toEqual([1280, 720]);
+    });
+
+    it("encodes images with the image settings, lossy only for JPEG", async () => {
+        await livelink.configureRemoteServer({ codec: "jpeg" });
+        await livelink.configureRemoteServer({ codec: "png" });
+        await livelink.configureRemoteServer({ codec: "h264" });
+
+        expect(core.client_configs.map(({ encoder_config }) => encoder_config)).toEqual([
+            { codec: "jpeg", profile: "base", frame_rate: 30, lossy: true },
+            { codec: "png", profile: "base", frame_rate: 30, lossy: false },
+            { codec: "h264", profile: "main", frame_rate: 60, lossy: true },
+        ]);
     });
 
     it("declares no input device by default", async () => {
@@ -274,6 +309,25 @@ describe("streaming", () => {
         livelink.resumeStreaming();
 
         expect(core.calls).toEqual(["suspend", "resume"]);
+    });
+
+    it("requests a frame from the renderer", async () => {
+        await livelink.requestFrame();
+
+        expect(core.calls).toEqual(["captureFrame"]);
+    });
+
+    it("sends the pending entity and scene settings changes before requesting the frame", async () => {
+        vi.spyOn(livelink.scene._entity_registry, "_flushDirtyEntities").mockReturnValueOnce([
+            {} as ReturnType<typeof livelink.scene._entity_registry._flushDirtyEntities>[number],
+        ]);
+        vi.spyOn(livelink.scene._settings, "_getAndClearSettingsToUpdate").mockReturnValueOnce({
+            display: { maxFPS: 30 },
+        } as unknown as ReturnType<typeof livelink.scene._settings._getAndClearSettingsToUpdate>);
+
+        await livelink.requestFrame();
+
+        expect(core.calls).toEqual(["updateEntities", "updateSceneSettings", "captureFrame"]);
     });
 });
 

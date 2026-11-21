@@ -19,6 +19,7 @@ import type { Session } from "../../session/Session";
 import type { EncodedFrameConsumer } from "./EncodedFrameConsumer";
 import type { FrameMetaData } from "./FrameMetaData";
 import type { FrameViewport } from "./FrameViewport";
+import { isImageCodec } from "./ImageCodec";
 
 /**
  * @internal
@@ -152,7 +153,8 @@ export class RemoteStream {
     }
 
     /**
-     * Configure the renderer with a codec, for the current frame layout.
+     * Configure the renderer with a codec, for the current frame layout. An image codec renders
+     * only the frames requested, each a complete image.
      */
     async configure({
         codec,
@@ -166,7 +168,9 @@ export class RemoteStream {
 
         const client_config: Commands.ClientConfig = {
             remote_canvas_size: this.#remote_frame_dimensions,
-            encoder_config: { codec, profile: "main", frame_rate: 60, lossy: true },
+            encoder_config: isImageCodec(codec)
+                ? { codec, profile: "base", frame_rate: 30, lossy: codec === "jpeg" }
+                : { codec, profile: "main", frame_rate: 60, lossy: true },
             supported_devices,
         };
 
@@ -204,6 +208,13 @@ export class RemoteStream {
         this.#is_streaming = true;
         this.#sendFrameLayout();
         this.resume();
+    }
+
+    /**
+     * Ask the renderer to render a frame and send it.
+     */
+    requestFrame(): void {
+        this.#core.captureFrame();
     }
 
     /**
@@ -337,10 +348,15 @@ export class RemoteStream {
     }
 
     /**
-     * The multiple a frame's dimensions are rounded up to. Encoders work on blocks of pixels: a
-     * frame that is not a whole number of blocks shows artifacts.
+     * The multiple a frame's dimensions are rounded up to. Video encoders work on blocks of
+     * pixels: a frame that is not a whole number of blocks shows artifacts. Images only need
+     * multiples of 8, so a capture keeps the size asked when it is one.
      */
     static #frameSizeMultiple({ codec }: { codec: Enums.CodecType | null }): Vec2u16 {
+        if (codec !== null && isImageCodec(codec)) {
+            return [8, 8];
+        }
+
         return codec === "h265" ? [64, 64] : [32, 32];
     }
 

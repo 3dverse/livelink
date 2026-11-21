@@ -85,7 +85,8 @@ export type UpdateLoopRates = {
  * Owns the connection to the core, the wiring of the core event listeners to the session and the
  * scene, the update/broadcast loop that flushes dirty entities and scene settings to the server,
  * and the stream with the renderer, whatever the codec (see {@link setFrameLayout},
- * {@link configureRemoteServer}, {@link setEncodedFrameConsumer} and {@link startStreaming}).
+ * {@link configureRemoteServer}, {@link setEncodedFrameConsumer}, {@link startStreaming} and,
+ * for frames rendered on request as the image codecs do, {@link requestFrame}).
  *
  * Each SDK derives its own facade from this class:
  * - the browser SDK adds what it does with the stream (decoding, drawing on canvases laid out in
@@ -150,6 +151,11 @@ export abstract class LivelinkBase<
      * The stream with the renderer.
      */
     readonly #stream: RemoteStream;
+
+    /**
+     * Whether the client joined as a headless client, which renders nothing. Null until it joins.
+     */
+    #is_headless: boolean | null = null;
 
     /**
      * The activity watcher disconnects the session if no activity is detected for a certain amount
@@ -242,6 +248,7 @@ export abstract class LivelinkBase<
         onProgress?: LivelinkProgressCallback;
     }): Promise<void> {
         onProgress?.("registering-client");
+        this.#is_headless = is_headless;
         await this.session.registerClient({ is_headless });
 
         onProgress?.("connecting");
@@ -300,16 +307,26 @@ export abstract class LivelinkBase<
     /**
      * Configure the remote server with the desired codec, for the current frame layout.
      *
+     * A video codec streams frames continuously. An image codec, `"jpeg"` or `"png"`, renders only
+     * the frames requested (see {@link requestFrame}), each a complete image: the frame is then
+     * padded to multiples of 8 only, so a layout of such a size is captured as is.
+     *
      * @param params
      * @param params.codec The codec to use for encoding the frames.
      *
      * @returns A promise to the client configuration response.
+     *
+     * @throws If the client joined as a headless client, which renders nothing.
      */
     async configureRemoteServer({
         codec = "h264",
     }: {
         codec?: Enums.CodecType;
     }): Promise<Commands.ClientConfigResponse> {
+        if (this.#is_headless) {
+            throw new Error("A headless client renders nothing: join with is_headless: false to stream.");
+        }
+
         return await this.#stream.configure({ codec, supported_devices: this._supported_devices });
     }
 
@@ -350,6 +367,21 @@ export abstract class LivelinkBase<
         this.#stream.start();
 
         this._startUpdateLoop(rates);
+    }
+
+    /**
+     * Ask the renderer to render a frame and send it. With an image codec, the renderer only
+     * renders the frames requested.
+     *
+     * The changes to the entities and the scene settings not sent yet are sent first: the frame is
+     * requested once they are, so the renderer receives them before the request. A change that
+     * loads assets may still show in a later frame only.
+     *
+     * @returns A promise resolved once the frame is requested.
+     */
+    async requestFrame(): Promise<void> {
+        await Promise.all([this.#sendEntityUpdates(), this.#sendSceneSettingsUpdates()]);
+        this.#stream.requestFrame();
     }
 
     /**
@@ -470,10 +502,18 @@ export abstract class LivelinkBase<
      * @internal
      */
     _updateEntities(): void {
+        void this.#sendEntityUpdates();
+    }
+
+    /**
+     * Send the entities' changes not sent yet. The core sends them once its editor connection is
+     * awaited, a tick later at the earliest: the promise resolves once they are sent.
+     */
+    #sendEntityUpdates(): Promise<void> {
         const update_commands = this.scene._entity_registry._flushDirtyEntities();
-        if (update_commands.length > 0) {
-            this.#core.updateEntities({ update_commands, persist: false });
-        }
+        return update_commands.length > 0
+            ? this.#core.updateEntities({ update_commands, persist: false })
+            : Promise.resolve();
     }
 
     /**
@@ -490,11 +530,18 @@ export abstract class LivelinkBase<
      *
      */
     #updateSceneSettings = (): void => {
-        const updated_settings = this.scene._settings._getAndClearSettingsToUpdate();
-        if (Object.keys(updated_settings).length > 0) {
-            this.#core.updateSceneSettings({ updated_settings, persist: false });
-        }
+        void this.#sendSceneSettingsUpdates();
     };
+
+    /**
+     * Send the scene settings' changes not sent yet. The promise resolves once they are sent.
+     */
+    #sendSceneSettingsUpdates(): Promise<void> {
+        const updated_settings = this.scene._settings._getAndClearSettingsToUpdate();
+        return Object.keys(updated_settings).length > 0
+            ? this.#core.updateSceneSettings({ updated_settings, persist: false })
+            : Promise.resolve();
+    }
 
     /**
      *
