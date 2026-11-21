@@ -224,11 +224,6 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
     #remote_frame_proxy = new RemoteFrameProxy(this);
 
     /**
-     * The audio player used to play the audio stream received from the server.
-     */
-    #audio_player: AudioPlayer | null = null;
-
-    /**
      * Mouse input device.
      */
     #mouse: Mouse;
@@ -294,7 +289,6 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
         this.#uninstallStreamEventListeners();
 
         this.#remote_frame_proxy.release();
-        this.#audio_player?.release();
 
         await super.disconnect();
     }
@@ -334,7 +328,7 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
             throw new Error("The Livelink instance is not configured yet");
         }
 
-        this.#audio_player = new AudioPlayer();
+        this.setAudioConsumer({ audio_consumer: new AudioPlayer() });
 
         this.#installStreamEventListeners();
         this.#remote_frame_proxy.init();
@@ -476,33 +470,22 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
     }
 
     /**
-     * Install event listeners for the stream (audio and page visibility)
+     * Install the page visibility listener
      */
     #installStreamEventListeners(): void {
-        this._core.addEventListener("on-audio-received", this.#onAudioReceived);
-
         if (BROWSER_ENV) {
             document.addEventListener("visibilitychange", this.#onVisibilityChange);
         }
     }
 
     /**
-     * Uninstall event listeners for the stream (audio and page visibility)
+     * Uninstall the page visibility listener
      */
     #uninstallStreamEventListeners(): void {
-        this._core.removeEventListener("on-audio-received", this.#onAudioReceived);
-
         if (BROWSER_ENV) {
             document.removeEventListener("visibilitychange", this.#onVisibilityChange);
         }
     }
-
-    /**
-     *
-     */
-    #onAudioReceived = ({ packet }: Events.AudioReceivedEvent): void => {
-        this.#audio_player!.playAudioPacket({ packet });
-    };
 
     /**
      *

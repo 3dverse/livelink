@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Commands, Enums, LivelinkCore, Mat4, RTID, UUID, Vec2i } from "@3dverse/livelink.core";
 import { LivelinkBase } from "../../../sources/LivelinkBase";
+import type { AudioConsumer } from "../../../sources/audio/AudioConsumer";
+import type { AudioPacket } from "../../../sources/audio/AudioPacket";
 import { EncodedFrameConsumer } from "../../../sources/rendering/streaming/EncodedFrameConsumer";
 import type { EncodedFrame } from "../../../sources/rendering/streaming/EncodedFrame";
 import { Rect } from "../../../sources/rendering/surfaces/Rect";
@@ -463,5 +465,93 @@ describe("receiving frames", () => {
 
         expect(consumer.released).toBe(true);
         expect(consumer.frames).toEqual([]);
+    });
+});
+
+describe("receiving audio", () => {
+    class RecordingAudioConsumer implements AudioConsumer {
+        packets: Array<AudioPacket> = [];
+        released = false;
+
+        consumeAudioPacket({ audio_packet }: { audio_packet: AudioPacket }): void {
+            this.packets.push(audio_packet);
+        }
+        release(): void {
+            this.released = true;
+        }
+    }
+
+    /**
+     * Sends the samples as the renderer does, starting `offset` bytes into a larger message.
+     */
+    function receiveAudio(samples: Array<number>, { offset = 0 }: { offset?: number } = {}): DataView {
+        const packet = new DataView(new ArrayBuffer(offset + samples.length * 4 + 3), offset, samples.length * 4);
+        samples.forEach((sample, index) => packet.setFloat32(index * 4, sample, true));
+        core.dispatchEvent(Object.assign(new Event("on-audio-received"), { packet }));
+        return packet;
+    }
+
+    async function startStreaming(): Promise<void> {
+        fullFrame({ width: 128, height: 64 });
+        await configureAndStream();
+    }
+
+    it("hands the packets to the consumer once streaming", async () => {
+        const consumer = new RecordingAudioConsumer();
+        livelink.setAudioConsumer({ audio_consumer: consumer });
+
+        receiveAudio([0.5, 0.5]);
+        await startStreaming();
+        receiveAudio([0.25, -0.25]);
+
+        expect(consumer.packets.map(({ samples }) => [...samples])).toEqual([[0.25, -0.25]]);
+    });
+
+    it("reads stereo 44.1 kHz float samples, one channel after the other, wherever they sit in the message", async () => {
+        const consumer = new RecordingAudioConsumer();
+        livelink.setAudioConsumer({ audio_consumer: consumer });
+        await startStreaming();
+
+        receiveAudio([0.5, -0.5, 0.25, -0.25], { offset: 3 });
+
+        expect(consumer.packets[0]).toMatchObject({ channel_count: 2, sample_rate: 44100, sample_frame_count: 2 });
+        expect([...consumer.packets[0].samples]).toEqual([0.5, -0.5, 0.25, -0.25]);
+    });
+
+    it("copies the samples, so a packet outlives its message", async () => {
+        const consumer = new RecordingAudioConsumer();
+        livelink.setAudioConsumer({ audio_consumer: consumer });
+        await startStreaming();
+
+        const message = receiveAudio([0.5, -0.5]);
+        message.setFloat32(0, 1, true);
+
+        expect(consumer.packets[0].samples[0]).toBe(0.5);
+    });
+
+    it("drops the packets without a consumer, and stops handing them to a consumer removed", async () => {
+        const consumer = new RecordingAudioConsumer();
+        await startStreaming();
+        receiveAudio([0.5, 0.5]);
+
+        livelink.setAudioConsumer({ audio_consumer: consumer });
+        receiveAudio([0.25, 0.25]);
+        livelink.setAudioConsumer({ audio_consumer: null });
+        receiveAudio([0.125, 0.125]);
+
+        expect(consumer.packets).toHaveLength(1);
+        expect(consumer.released).toBe(false);
+    });
+
+    it("releases the consumer and stops receiving on disconnect", async () => {
+        const consumer = new RecordingAudioConsumer();
+        livelink.setAudioConsumer({ audio_consumer: consumer });
+        await startStreaming();
+
+        await livelink.disconnect();
+        receiveAudio([0.5, 0.5]);
+
+        expect(consumer.released).toBe(true);
+        expect(consumer.packets).toEqual([]);
     });
 });

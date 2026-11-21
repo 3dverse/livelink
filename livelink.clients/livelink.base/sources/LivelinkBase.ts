@@ -6,6 +6,7 @@ import { DynamicLoader } from "@3dverse/livelink.core";
 import type { LivelinkInstance } from "./LivelinkInstance";
 import { getApiUrl, setApiUrl } from "./config/api";
 import { computeIntervalInMs } from "./rates";
+import type { AudioConsumer } from "./audio/AudioConsumer";
 import type { EncodedFrameConsumer } from "./rendering/streaming/EncodedFrameConsumer";
 import type { FrameViewport } from "./rendering/streaming/FrameViewport";
 import { RemoteStream } from "./rendering/streaming/RemoteStream";
@@ -282,6 +283,7 @@ export abstract class LivelinkBase<
         this._stopUpdateLoop();
 
         this.#core.removeEventListener("on-frame-received", this.#onFrameReceived);
+        this.#core.removeEventListener("on-audio-received", this.#onAudioReceived);
         this.#stream.release();
 
         await this.#core.disconnect();
@@ -364,9 +366,19 @@ export abstract class LivelinkBase<
         }
 
         this.#core.addEventListener("on-frame-received", this.#onFrameReceived);
+        this.#core.addEventListener("on-audio-received", this.#onAudioReceived);
         this.#stream.start();
 
         this._startUpdateLoop(rates);
+    }
+
+    /**
+     * Set the consumer of the audio the renderer streams, or none. It receives the packets once
+     * streaming, and is released when the instance disconnects. A consumer replaced is not
+     * released: its owner does that.
+     */
+    setAudioConsumer({ audio_consumer }: { audio_consumer: AudioConsumer | null }): void {
+        this.#stream.setAudioConsumer({ audio_consumer });
     }
 
     /**
@@ -566,6 +578,13 @@ export abstract class LivelinkBase<
      */
     #onFrameReceived = (event: Events.FrameReceivedEvent): void => {
         this._onFrameReceived(event);
+    };
+
+    /**
+     *
+     */
+    #onAudioReceived = (event: Events.AudioReceivedEvent): void => {
+        this.#stream.onAudioReceived(event);
     };
 
     /**

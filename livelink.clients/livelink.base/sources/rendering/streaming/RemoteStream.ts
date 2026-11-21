@@ -13,6 +13,8 @@ import type {
 } from "@3dverse/livelink.core";
 
 //------------------------------------------------------------------------------
+import type { AudioConsumer } from "../../audio/AudioConsumer";
+import type { AudioPacket } from "../../audio/AudioPacket";
 import type { Entity } from "../../scene/Entity";
 import type { EntityRegistry } from "../../scene/EntityRegistry";
 import type { Session } from "../../session/Session";
@@ -25,8 +27,8 @@ import { isImageCodec } from "./ImageCodec";
  * @internal
  *
  * The stream between a client and the renderer, whatever the codec: the frame layout given to the
- * renderer, its configuration, and the frames it sends, handed with their meta data to the
- * consumer.
+ * renderer, its configuration, the frames it sends, handed with their meta data to the frame
+ * consumer, and its audio, handed to the audio consumer.
  *
  * The Livelink instance owning it wires the core's events to it and exposes it.
  */
@@ -80,6 +82,11 @@ export class RemoteStream {
      * The consumer of the encoded frames.
      */
     #encoded_frame_consumer: EncodedFrameConsumer | null = null;
+
+    /**
+     * The consumer of the audio.
+     */
+    #audio_consumer: AudioConsumer | null = null;
 
     /**
      * The renderer timestamp in milliseconds of the latest received frame.
@@ -202,6 +209,13 @@ export class RemoteStream {
     }
 
     /**
+     * Set the consumer of the audio, or none. A consumer replaced is not released.
+     */
+    setAudioConsumer({ audio_consumer }: { audio_consumer: AudioConsumer | null }): void {
+        this.#audio_consumer = audio_consumer;
+    }
+
+    /**
      * Give the renderer the frame layout, and resume it.
      */
     start(): void {
@@ -232,11 +246,12 @@ export class RemoteStream {
     }
 
     /**
-     * Stop streaming and release the consumer.
+     * Stop streaming and release the consumers.
      */
     release(): void {
         this.#is_streaming = false;
         this.#encoded_frame_consumer?.release();
+        this.#audio_consumer?.release();
     }
 
     /**
@@ -251,6 +266,13 @@ export class RemoteStream {
         this.#encoded_frame_consumer?.consumeEncodedFrame({
             encoded_frame: { video_stream: encoded_frame, meta_data },
         });
+    }
+
+    /**
+     * Hand a received audio packet to the consumer.
+     */
+    onAudioReceived({ packet }: Events.AudioReceivedEvent): void {
+        this.#audio_consumer?.consumeAudioPacket({ audio_packet: RemoteStream.#readAudioPacket({ data: packet }) });
     }
 
     /**
@@ -380,6 +402,27 @@ export class RemoteStream {
     static #roundUp(value: number, multiple: number): number {
         const floored = Math.floor(value);
         return floored % multiple === 0 ? floored : floored + multiple - (floored % multiple);
+    }
+
+    /**
+     * The packet of the raw bytes the renderer sends: 32-bit float PCM samples, stereo, 44.1 kHz,
+     * one channel after the other. The samples are copied: the bytes are a view into the message,
+     * possibly not aligned on 4 bytes.
+     */
+    static #readAudioPacket({ data }: { data: DataView }): AudioPacket {
+        const channel_count = 2;
+        const sample_count = Math.floor(data.byteLength / Float32Array.BYTES_PER_ELEMENT);
+        const bytes = data.buffer.slice(
+            data.byteOffset,
+            data.byteOffset + sample_count * Float32Array.BYTES_PER_ELEMENT,
+        );
+
+        return {
+            samples: new Float32Array(bytes),
+            channel_count,
+            sample_rate: 44100,
+            sample_frame_count: Math.floor(sample_count / channel_count),
+        };
     }
 
     /**

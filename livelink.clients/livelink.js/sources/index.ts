@@ -57,6 +57,8 @@ export * from "@livelink.base/rendering/streaming/ImageCodec";
 export * from "@livelink.base/rendering/streaming/CapturedFrame";
 export * from "@livelink.base/rendering/streaming/ImageFrameConsumer";
 export * from "@livelink.base/rendering/streaming/FrameViewport";
+export * from "@livelink.base/audio/AudioPacket";
+export * from "@livelink.base/audio/AudioConsumer";
 export * from "./rendering/streaming/SoftwareDecoder";
 export * from "./rendering/streaming/WebCodecsDecoder";
 export type { DecodedPixels } from "./rendering/streaming/RemoteFrameProxy";
