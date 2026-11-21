@@ -100,7 +100,7 @@ export const Viewport = forwardRef(function (
         }
 
         console.debug("---- Resizing viewport", viewportDomElement.current);
-        viewport.relative_rect = Livelink.RelativeRect.from_dom_elements({
+        viewport.relative_rect = Livelink.relativeRectFromDomElements({
             element: viewportDomElement.current,
             parent: canvas,
         });
@@ -146,7 +146,7 @@ export const Viewport = forwardRef(function (
         }
 
         try {
-            const rect = Livelink.RelativeRect.from_dom_elements({
+            const rect = Livelink.relativeRectFromDomElements({
                 element: viewportDomElement.current,
                 parent: canvas,
             });

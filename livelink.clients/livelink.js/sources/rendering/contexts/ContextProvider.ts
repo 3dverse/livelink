@@ -1,4 +1,4 @@
-import type { RelativeRect } from "../surfaces/Rect";
+import type { RelativeRect } from "@livelink.base/rendering/surfaces/RelativeRect";
 import type { DecodedFrame } from "../streaming/EncodedFrameConsumer";
 
 /**

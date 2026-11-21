@@ -57,7 +57,11 @@ export * from "./rendering/contexts/Context2D";
 export * from "./rendering/contexts/ContextWebGL";
 export * from "./rendering/contexts/ContextProvider";
 
-export * from "./rendering/surfaces/Rect";
+export * from "@livelink.base/rendering/surfaces/Rect";
+export * from "@livelink.base/rendering/surfaces/RelativeRect";
+export * from "./rendering/surfaces/relativeRectFromDomElements";
+export * from "./rendering/surfaces/InvalidSizeError";
+export * from "./rendering/surfaces/OutOfBoundsError";
 export * from "./rendering/surfaces/VirtualSurface";
 export * from "./rendering/surfaces/RenderingSurface";
 export * from "./rendering/surfaces/OffscreenSurface";

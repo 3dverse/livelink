@@ -1,6 +1,6 @@
 import { Context2D } from "./Context2D";
 import type { FrameSection } from "./ContextProvider";
-import type { RelativeRect } from "../surfaces/Rect";
+import type { RelativeRect } from "@livelink.base/rendering/surfaces/RelativeRect";
 
 /**
  * @category Rendering Contexts

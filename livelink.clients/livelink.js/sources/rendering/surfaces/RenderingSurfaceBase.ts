@@ -1,9 +1,10 @@
 //------------------------------------------------------------------------------
 import type { Commands, Vec2 } from "@3dverse/livelink.core";
 import { TypedEventTarget } from "@livelink.base/TypedEventTarget";
+import { Rect } from "@livelink.base/rendering/surfaces/Rect";
+import { RelativeRect } from "@livelink.base/rendering/surfaces/RelativeRect";
 
 //------------------------------------------------------------------------------
-import { Rect, RelativeRect } from "./Rect";
 import { Viewport } from "../camera/Viewport";
 import { RenderingSurfaceEvents, RenderingSurfaceResizedEvent } from "./RenderingSurfaceEvents";
 import { DecodedFrame } from "../streaming/EncodedFrameConsumer";

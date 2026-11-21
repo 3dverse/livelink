@@ -1,12 +1,12 @@
 //------------------------------------------------------------------------------
 import type { Enums, Commands, Vec2i, Vec2u16 } from "@3dverse/livelink.core";
+import { RelativeRect } from "@livelink.base/rendering/surfaces/RelativeRect";
 
 //------------------------------------------------------------------------------
 import { Livelink } from "../../Livelink";
 import { Viewport } from "../camera/Viewport";
 import { RenderingSurfaceBase } from "../surfaces/RenderingSurfaceBase";
 import { DecodedFrameConsumer } from "./DecodedFrameConsumer";
-import { RelativeRect } from "../surfaces/Rect";
 import { DecodedFrame } from "./EncodedFrameConsumer";
 
 /**

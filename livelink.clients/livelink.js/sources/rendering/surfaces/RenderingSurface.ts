@@ -5,7 +5,8 @@ import { ContextIOS } from "../contexts/ContextIOS";
 import { ContextWebGL } from "../contexts/ContextWebGL";
 import { CanvasAutoResizer } from "./CanvasAutoResizer";
 import { RenderingSurfaceBase } from "./RenderingSurfaceBase";
-import { Rect, RelativeRect } from "./Rect";
+import { Rect } from "@livelink.base/rendering/surfaces/Rect";
+import { RelativeRect } from "@livelink.base/rendering/surfaces/RelativeRect";
 
 import type { Vec2i } from "@3dverse/livelink.core";
 import type { ContextProvider } from "../contexts/ContextProvider";
