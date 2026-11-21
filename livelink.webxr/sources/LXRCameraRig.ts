@@ -655,12 +655,12 @@ export class LXRCameraRig {
      * per-component proxy, so each of the three components separately converts back to local space,
      * recomposes the local-to-world matrix and inverts it — two thirds of that work computing
      * intermediate values that the next component overwrites. Doing the space conversion here
-     * instead costs one matrix pair per frame for all cameras, and the write is three plain array
-     * stores. The read-modify-write also allocated an array per camera per frame through `.map`.
+     * instead costs one matrix pair per frame for all cameras, and each camera's position is written
+     * as a whole, a single update of its `local_transform`.
      *
      * The cameras are children of the pose entity, so the conversion is exactly that entity's
-     * local-to-world matrix and its inverse; both getters recompute the transform first if the pose
-     * update above left it dirty, which it always does.
+     * local-to-world matrix and its inverse; both getters recompute the transform first when the pose
+     * update above changed it, which it always does.
      */
     #applyScaleToCameraPositions(): void {
         // At scale 1 the division is the identity and the local position is already the value it
@@ -683,9 +683,7 @@ export class LXRCameraRig {
                 .divideScalar(this.#scale)
                 .applyMatrix4(pose_ws_to_ls);
 
-            local_position[0] = position.x;
-            local_position[1] = position.y;
-            local_position[2] = position.z;
+            camera.local_transform.position = [position.x, position.y, position.z];
         }
     }
 
