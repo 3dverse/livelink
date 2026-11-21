@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Commands, Enums, LivelinkCore, Mat4, RTID, UUID, Vec2i } from "@3dverse/livelink.core";
+import type { Commands, Enums, LivelinkCore, Mat4, Queries, RTID, UUID, Vec2i } from "@3dverse/livelink.core";
 import { LivelinkBase } from "../../../sources/LivelinkBase";
 import type { AudioConsumer } from "../../../sources/audio/AudioConsumer";
 import type { AudioPacket } from "../../../sources/audio/AudioPacket";
@@ -72,6 +72,23 @@ class FakeCore extends EventTarget {
     async updateSceneSettings(): Promise<void> {
         await Promise.resolve();
         this.calls.push("updateSceneSettings");
+    }
+
+    input_states: Array<Commands.InputStateData> = [];
+    ray_queries: Array<Queries.ScreenSpaceRayQuery> = [];
+    ray_response: Queries.ScreenSpaceRayResponse = { entity_rtid: 0n, position: [0, 0, 0], normal: [0, 0, 0] };
+
+    sendInputState({ input_state }: { input_state: Commands.InputStateData }): void {
+        this.input_states.push(input_state);
+    }
+
+    async castScreenSpaceRay({
+        screenSpaceRayQuery,
+    }: {
+        screenSpaceRayQuery: Queries.ScreenSpaceRayQuery;
+    }): Promise<Queries.ScreenSpaceRayResponse> {
+        this.ray_queries.push(screenSpaceRayQuery);
+        return this.ray_response;
     }
 
     async disconnect(): Promise<void> {}
@@ -196,6 +213,14 @@ describe("configuring the remote server", () => {
         await livelink.configureRemoteServer({});
 
         expect(Object.values(core.client_configs[0].supported_devices).every(supported => !supported)).toBe(true);
+    });
+
+    it("declares the input devices given", async () => {
+        const supported_devices = { keyboard: true, mouse: true, gamepad: false, hololens: false, touchscreen: false };
+
+        await livelink.configureRemoteServer({ codec: "jpeg", supported_devices });
+
+        expect(core.client_configs[0].supported_devices).toEqual(supported_devices);
     });
 
     it("configures the consumer with the codec and the frame dimensions", async () => {
@@ -595,5 +620,38 @@ describe("receiving audio", () => {
 
         expect(consumer.released).toBe(true);
         expect(consumer.packets).toEqual([]);
+    });
+});
+
+describe("input and ray casts", () => {
+    it("sends the state of an input device to the renderer", () => {
+        const input_state = {
+            input_operation: "mouse_move",
+            input_data: [0.5, 0.5],
+        } as unknown as Commands.InputStateData;
+
+        livelink.sendInputState({ input_state });
+
+        expect(core.input_states).toEqual([input_state]);
+    });
+
+    it("casts a ray through a camera, and resolves the entity hit", async () => {
+        core.ray_response = { entity_rtid: camera.rtid, position: [1, 2, 3], normal: [0, 1, 0] };
+
+        const hit = await livelink.castScreenSpaceRay({ camera_entity: camera, screen_position: [0.25, 0.75] });
+
+        expect(core.ray_queries).toEqual([{ camera_rtid: camera.rtid, pos: [0.25, 0.75], mode: "None" }]);
+        expect(hit).toEqual({ entity: camera, world_position: [1, 2, 3], world_normal: [0, 1, 0] });
+    });
+
+    it("returns null when the ray hits nothing", async () => {
+        const hit = await livelink.castScreenSpaceRay({
+            camera_entity: camera,
+            screen_position: [0.5, 0.5],
+            mode: "HighlightAndKeepOldSelection",
+        });
+
+        expect(hit).toBeNull();
+        expect(core.ray_queries[0].mode).toBe("HighlightAndKeepOldSelection");
     });
 });

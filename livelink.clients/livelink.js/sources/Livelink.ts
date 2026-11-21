@@ -1,5 +1,5 @@
 //------------------------------------------------------------------------------
-import type { Commands, LivelinkCore, Queries, UUID, Vec2i } from "@3dverse/livelink.core";
+import type { Commands, LivelinkCore, UUID, Vec2i } from "@3dverse/livelink.core";
 import { DynamicLoader } from "@3dverse/livelink.core";
 import { LivelinkBase, type LivelinkProgressCallback, type UpdateLoopRates } from "@livelink.base/LivelinkBase";
 import type { SessionSelector } from "@livelink.base/session/Session";
@@ -375,24 +375,6 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
      */
     async startHeadlessClient(rates: UpdateLoopRates = {}): Promise<void> {
         this._startUpdateLoop(rates);
-    }
-
-    /**
-     * @internal
-     */
-    _sendInput({ input_state }: { input_state: Commands.InputStateData }): void {
-        this._core.sendInputState({ input_state });
-    }
-
-    /**
-     * @internal
-     */
-    async _castScreenSpaceRay({
-        screenSpaceRayQuery,
-    }: {
-        screenSpaceRayQuery: Queries.ScreenSpaceRayQuery;
-    }): Promise<Queries.ScreenSpaceRayResponse> {
-        return this._core.castScreenSpaceRay({ screenSpaceRayQuery });
     }
 
     /**

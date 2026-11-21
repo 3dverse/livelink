@@ -259,7 +259,7 @@ export class GamepadInputRelay {
         bufferWriter.setUint8(1, axis);
         bufferWriter.setFloat32(2, this.#reading.axes[axis], true);
 
-        this.#instance._sendInput({
+        this.#instance.sendInputState({
             input_state: {
                 input_operation: "gamepad_axis",
                 input_data: new Uint8Array(buffer),
@@ -277,7 +277,7 @@ export class GamepadInputRelay {
         bufferWriter.setUint8(0, this.#index);
         bufferWriter.setUint16(1, this.#reading.buttons, true);
 
-        this.#instance._sendInput({
+        this.#instance.sendInputState({
             input_state: {
                 input_operation: "gamepad_buttons",
                 input_data: new Uint8Array(buffer),

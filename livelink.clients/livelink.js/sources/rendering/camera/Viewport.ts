@@ -385,20 +385,11 @@ export class Viewport extends TypedEventTarget<ViewportEvents> {
             return null;
         }
 
-        const res = await this.#core._castScreenSpaceRay({
-            screenSpaceRayQuery: {
-                camera_rtid: this.#camera_projection.camera_entity.rtid,
-                pos: screen_position,
-                mode,
-            },
+        return await this.#core.castScreenSpaceRay({
+            camera_entity: this.#camera_projection.camera_entity,
+            screen_position,
+            mode,
         });
-
-        if (res.entity_rtid === 0n) {
-            return null;
-        }
-
-        const entity = await this.#core.scene._findEntity({ entity_rtid: res.entity_rtid });
-        return { entity, world_position: res.position, world_normal: res.normal };
     }
 
     /**

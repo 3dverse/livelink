@@ -1,5 +1,14 @@
 //------------------------------------------------------------------------------
-import type { ActivityWatcher, Commands, Enums, Events, LivelinkCore, Vec2, Vec2u16 } from "@3dverse/livelink.core";
+import type {
+    ActivityWatcher,
+    Commands,
+    Enums,
+    Events,
+    LivelinkCore,
+    Vec2,
+    Vec2u16,
+    Vec3,
+} from "@3dverse/livelink.core";
 import { DynamicLoader } from "@3dverse/livelink.core";
 
 //------------------------------------------------------------------------------
@@ -315,6 +324,9 @@ export abstract class LivelinkBase<
      *
      * @param params
      * @param params.codec The codec to use for encoding the frames.
+     * @param params.supported_devices The input devices this client sends the state of (see
+     * {@link sendInputState}). By default, those of the SDK: none for an agent; the keyboard, the
+     * mouse and the gamepads for a browser.
      *
      * @returns A promise to the client configuration response.
      *
@@ -322,14 +334,59 @@ export abstract class LivelinkBase<
      */
     async configureRemoteServer({
         codec = "h264",
+        supported_devices = this._supported_devices,
     }: {
         codec?: Enums.CodecType;
+        supported_devices?: Commands.SupportedDevices;
     }): Promise<Commands.ClientConfigResponse> {
         if (this.#is_headless) {
             throw new Error("A headless client renders nothing: join with is_headless: false to stream.");
         }
 
-        return await this.#stream.configure({ codec, supported_devices: this._supported_devices });
+        return await this.#stream.configure({ codec, supported_devices });
+    }
+
+    /**
+     * Send the state of an input device to the renderer: a key, a mouse button or move, a gamepad
+     * button or axis. The device must be declared when configuring the remote server.
+     */
+    sendInputState({ input_state }: { input_state: Commands.InputStateData }): void {
+        this.#core.sendInputState({ input_state });
+    }
+
+    /**
+     * Casts a screen space ray through a camera and returns the **first** entity, world space position
+     * and normal it intersects, or null if it intersects nothing. An unknown entity is returned as
+     * null, with a valid world space position and normal.
+     *
+     * Note that transparent objects will be picked if they are in front of opaque objects even if
+     * their opacity is set to 0.
+     *
+     * @param params
+     * @param params.camera_entity - The camera the ray is cast through.
+     * @param params.screen_position - The position in the camera's viewport, from (0, 0) at its
+     * top-left corner to (1, 1) at its bottom-right corner.
+     * @param params.mode - The highlight mode to use.
+     */
+    async castScreenSpaceRay({
+        camera_entity,
+        screen_position,
+        mode = "None",
+    }: {
+        camera_entity: Entity;
+        screen_position: Vec2;
+        mode?: Enums.HighlightMode;
+    }): Promise<{ entity: EntityType | null; world_position: Vec3; world_normal: Vec3 } | null> {
+        const res = await this.#core.castScreenSpaceRay({
+            screenSpaceRayQuery: { camera_rtid: camera_entity.rtid, pos: screen_position, mode },
+        });
+
+        if (res.entity_rtid === 0n) {
+            return null;
+        }
+
+        const entity = await this.scene._findEntity({ entity_rtid: res.entity_rtid });
+        return { entity, world_position: res.position, world_normal: res.normal };
     }
 
     /**
