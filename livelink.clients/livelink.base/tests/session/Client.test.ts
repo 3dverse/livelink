@@ -3,17 +3,19 @@ import type { Events, RTID, UUID } from "@3dverse/livelink.core";
 
 import { Client } from "../../sources/session/Client";
 import type { Entity } from "../../sources/scene/Entity";
-import type { ClientInfo } from "@livelink.base/session/ClientInfo";
-import type { LivelinkInstance } from "@livelink.base/LivelinkInstance";
+import type { ClientInfo } from "../../sources/session/ClientInfo";
+import type { LivelinkInstance } from "../../sources/LivelinkInstance";
 
 const LOCAL_SESSION_ID = "11111111-1111-1111-1111-111111111111" as UUID;
 const OTHER_SESSION_ID = "22222222-2222-2222-2222-222222222222" as UUID;
 
 /**
- * A core just complete enough for `Client`: a session id to compare against (`is_external`) and an
- * entity lookup that hands back a marker object per RTID.
+ * A core just complete enough for `Client`: a session id to compare against (`is_external`), an
+ * entity lookup that hands back a marker object per RTID, and whether it joined headless.
  */
-function makeCore(): LivelinkInstance & { entities: Map<RTID, Entity> } {
+function makeCore({ is_headless = false }: { is_headless?: boolean } = {}): LivelinkInstance & {
+    entities: Map<RTID, Entity>;
+} {
     const entities = new Map<RTID, Entity>();
     return {
         entities,
@@ -22,6 +24,7 @@ function makeCore(): LivelinkInstance & { entities: Map<RTID, Entity> } {
             _findEntity: async ({ entity_rtid }: { entity_rtid: RTID }) => entities.get(entity_rtid) ?? null,
         },
         _updateEntities: () => {},
+        _isHeadless: () => is_headless,
     } as unknown as LivelinkInstance & { entities: Map<RTID, Entity> };
 }
 
@@ -45,10 +48,7 @@ function makeClient({
     return { client: new Client({ core, client_info, session_id }), core };
 }
 
-function makeMetaData({
-    camera_rtids = [] as Array<RTID>,
-    hovered_entity_rtid = 0n as RTID,
-}): Events.ClientMetaData {
+function makeMetaData({ camera_rtids = [] as Array<RTID>, hovered_entity_rtid = 0n as RTID }): Events.ClientMetaData {
     return {
         client_id: "33333333-3333-3333-3333-333333333333" as UUID,
         hovered_entity_rtid,
@@ -100,6 +100,11 @@ describe("Client.getCameraEntities", () => {
 
     it("resolves empty for a headless client, which never publishes metadata", async () => {
         const { client } = makeClient({ is_headless: true });
+        expect(await client.getCameraEntities()).toEqual([]);
+    });
+
+    it("resolves empty when this instance joined headless, so never receives the metadata", async () => {
+        const { client } = makeClient({ core: makeCore({ is_headless: true }) });
         expect(await client.getCameraEntities()).toEqual([]);
     });
 

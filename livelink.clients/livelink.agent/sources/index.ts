@@ -6,6 +6,7 @@ export * from "@livelink.base/LivelinkInstance";
 export * from "@livelink.base/LivelinkBase";
 export * from "@livelink.base/TypedEventTarget";
 export * from "@livelink.base/session/Client";
+export * from "@livelink.base/session/CursorData";
 export * from "@livelink.base/session/ClientInfo";
 export * from "@livelink.base/session/SessionInfo";
 export * from "@livelink.base/session/Session";

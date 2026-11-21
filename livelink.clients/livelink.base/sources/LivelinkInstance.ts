@@ -31,4 +31,11 @@ export interface LivelinkInstance {
      * Flush the dirty entities to the server.
      */
     _updateEntities(): void;
+
+    /**
+     * @internal
+     * Whether this instance joined headless: it then never streams, so never receives the frames
+     * nor the client metadata they carry.
+     */
+    _isHeadless(): boolean;
 }

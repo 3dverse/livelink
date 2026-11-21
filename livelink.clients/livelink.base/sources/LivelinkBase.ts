@@ -340,6 +340,13 @@ export abstract class LivelinkBase<
     }
 
     /**
+     * @internal
+     */
+    _isHeadless(): boolean {
+        return this.#is_headless === true;
+    }
+
+    /**
      * Set the encoded frame consumer.
      *
      * @throws If the client is not configured.
@@ -565,19 +572,8 @@ export abstract class LivelinkBase<
         }
     };
 
-    /**
-     * @internal
-     * Hand a received frame, with its meta data, to the encoded frame consumer.
-     */
-    protected _onFrameReceived(event: Events.FrameReceivedEvent): void {
-        this.#stream.onFrameReceived(event);
-    }
-
-    /**
-     *
-     */
     #onFrameReceived = (event: Events.FrameReceivedEvent): void => {
-        this._onFrameReceived(event);
+        this.#stream.onFrameReceived(event);
     };
 
     /**

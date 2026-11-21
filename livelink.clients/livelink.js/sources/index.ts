@@ -15,7 +15,8 @@ export * from "@livelink.base/scene/ScriptEvents";
 export * from "./Livelink";
 
 // The browser SDK ships its own Client subclass (resolving entities as the proxied browser Entity).
-export { Client, type CursorData } from "./session/Client";
+export { Client } from "./session/Client";
+export * from "@livelink.base/session/CursorData";
 
 // The browser SDK ships its own Session subclass (adding client metadata updates).
 export type { SessionSelector } from "@livelink.base/session/Session";

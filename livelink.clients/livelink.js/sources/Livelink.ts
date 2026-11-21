@@ -1,5 +1,5 @@
 //------------------------------------------------------------------------------
-import type { Commands, Events, LivelinkCore, Queries, UUID, Vec2i } from "@3dverse/livelink.core";
+import type { Commands, LivelinkCore, Queries, UUID, Vec2i } from "@3dverse/livelink.core";
 import { DynamicLoader } from "@3dverse/livelink.core";
 import { LivelinkBase, type LivelinkProgressCallback, type UpdateLoopRates } from "@livelink.base/LivelinkBase";
 import type { SessionSelector } from "@livelink.base/session/Session";
@@ -457,16 +457,6 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
      */
     protected override get _supported_devices(): Commands.SupportedDevices {
         return { keyboard: true, mouse: true, gamepad: true, hololens: false, touchscreen: false };
-    }
-
-    /**
-     * @internal
-     * The frames also carry the clients' meta data: their cursors and the cameras they view the
-     * scene through.
-     */
-    protected override _onFrameReceived(event: Events.FrameReceivedEvent): void {
-        this.session._updateClients({ client_data: event.meta_data.clients });
-        super._onFrameReceived(event);
     }
 
     /**

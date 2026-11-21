@@ -340,7 +340,7 @@ describe("receiving frames", () => {
         ws_from_ls = IDENTITY,
     }: {
         renderer_timestamp: number;
-        clients: Array<{ client_id: UUID; camera_rtids: Array<RTID> }>;
+        clients: Array<{ client_id: UUID; camera_rtids: Array<RTID>; hovered_entity_rtid?: RTID }>;
         ws_from_ls?: Mat4;
     }): void {
         core.dispatchEvent(
@@ -349,10 +349,10 @@ describe("receiving frames", () => {
                 meta_data: {
                     renderer_timestamp,
                     frame_counter: 7,
-                    clients: clients.map(({ client_id, camera_rtids }) => ({
+                    clients: clients.map(({ client_id, camera_rtids, hovered_entity_rtid = 0n }) => ({
                         client_id,
-                        hovered_entity_rtid: 0n,
-                        ws_hovered_position: [0, 0, 0],
+                        hovered_entity_rtid,
+                        ws_hovered_position: [4, 5, 6],
                         ws_hovered_normal: [0, 0, 0],
                         viewports: camera_rtids.map(camera_rtid => ({ camera_rtid, ws_from_ls })),
                     })),
@@ -375,6 +375,48 @@ describe("receiving frames", () => {
         expect(consumer.frames[0].video_stream.byteLength).toBe(4);
         expect(consumer.frames[0].meta_data.current_client_cameras[0].camera_entity).toBe(camera);
         expect(livelink.frame_dt).toBe(16);
+    });
+
+    it("updates the clients from the meta data, before handing the frame on", async () => {
+        livelink.session._onClientJoined({
+            core: livelink,
+            client_info: {
+                client_id: OTHER_ID,
+                client_type: "user",
+                is_headless: false,
+                user_id: OTHER_ID,
+                username: "other",
+            },
+        });
+        fullFrame({ width: 128, height: 64 });
+        const seen_by_consumer: Array<unknown> = [];
+        const consumer = new RecordingConsumer();
+        const consumeEncodedFrame = consumer.consumeEncodedFrame.bind(consumer);
+        consumer.consumeEncodedFrame = (params): void => {
+            seen_by_consumer.push(livelink.session.getClient({ client_id: OTHER_ID })?._cursor_data);
+            consumeEncodedFrame(params);
+        };
+        await streamTo(consumer);
+
+        receiveFrame({
+            renderer_timestamp: 0,
+            clients: [{ client_id: OTHER_ID, camera_rtids: [camera.rtid], hovered_entity_rtid: camera.rtid }],
+        });
+
+        expect(seen_by_consumer).toEqual([
+            { hovered_entity_rtid: camera.rtid, hovered_ws_position: [4, 5, 6], hovered_ws_normal: [0, 0, 0] },
+        ]);
+    });
+
+    it("warns about meta data for a client the session does not know", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        fullFrame({ width: 128, height: 64 });
+        await streamTo(new RecordingConsumer());
+
+        receiveFrame({ renderer_timestamp: 0, clients: [{ client_id: OTHER_ID, camera_rtids: [] }] });
+
+        expect(warn).toHaveBeenCalledWith("Received metadata for unknown client", OTHER_ID);
+        warn.mockRestore();
     });
 
     async function streamTo(consumer: RecordingConsumer): Promise<void> {

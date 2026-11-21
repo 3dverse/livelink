@@ -548,6 +548,26 @@ export class Session<ClientType extends Client = Client>
 
     /**
      * @internal
+     *
+     * Dispatch the client metadata that came with a frame to the clients it describes.
+     *
+     * Called on every received frame (30–60 fps), so the client lookup must stay O(1).
+     */
+    _updateClients({ client_data }: { client_data: Array<Events.ClientMetaData> }): void {
+        for (const client_meta_data of client_data) {
+            const client_id = client_meta_data.client_id;
+
+            const client = this.getClient({ client_id });
+            if (client) {
+                client._updateFromClientMetaData({ client_meta_data });
+            } else {
+                console.warn("Received metadata for unknown client", client_id);
+            }
+        }
+    }
+
+    /**
+     * @internal
      * Clients listed before `client_id` is known were already in the session: no `on-client-joined`.
      */
     _onClientJoined({ core, client_info }: { core: LivelinkInstance; client_info: ClientInfo }): void {

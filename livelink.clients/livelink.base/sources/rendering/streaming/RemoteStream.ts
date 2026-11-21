@@ -255,9 +255,11 @@ export class RemoteStream {
     }
 
     /**
-     * Hand a received frame, with its meta data, to the consumer.
+     * Update the clients from the meta data a received frame carries, then hand the frame, with
+     * its meta data, to the consumer.
      */
     onFrameReceived({ encoded_frame, meta_data: raw_frame_meta_data }: Events.FrameReceivedEvent): void {
+        this.#session._updateClients({ client_data: raw_frame_meta_data.clients });
         const meta_data = this.#convertRawFrameMetaData({ raw_frame_meta_data });
 
         this.#frame_dt_in_ms = raw_frame_meta_data.renderer_timestamp - this.#frame_timestamp_in_ms;
