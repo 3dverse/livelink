@@ -1,9 +1,7 @@
 //------------------------------------------------------------------------------
-import type { Commands, LivelinkCore, UUID, Vec2i } from "@3dverse/livelink.core";
+import type { Commands, LivelinkCore, Vec2i } from "@3dverse/livelink.core";
 import { DynamicLoader } from "@3dverse/livelink.core";
 import { LivelinkBase, type LivelinkProgressCallback, type UpdateLoopRates } from "@livelink.base/LivelinkBase";
-import type { SessionSelector } from "@livelink.base/session/Session";
-import type { SessionInfo } from "@livelink.base/session/SessionInfo";
 
 //------------------------------------------------------------------------------
 import type { DecodedFrameConsumer } from "@livelink.base/rendering/streaming/DecodedFrameConsumer";
@@ -84,111 +82,10 @@ import { BROWSER_ENV } from "./config/env";
  */
 export class Livelink extends LivelinkBase<Entity, Scene, Session> {
     /**
-     * Start a new session on the specified scene.
-     *
-     * @param params
-     * @param params.scene_id The id of the scene to start
-     * @param params.token The public access token or the user token which must have at least read
-     * access to the scene
-     * @param params.is_transient  Whether the session should be transient or not.
-     * @param params.is_headless Whether the client should be headless or not.
-     * @param params.onProgress Optional callback to receive progress updates during connection.
-     *
-     * @returns A promise to a Livelink instance holding a session with the specified scene
-     *
-     * @throws If the session could not be started
+     * The session class the browser joins with, for the shared factories. Declared for their types,
+     * not meant to be used.
      */
-    static async start({
-        scene_id,
-        token,
-        is_transient = false,
-        is_headless = false,
-        session_options,
-        onProgress,
-    }: {
-        scene_id: UUID;
-        token: string;
-        is_transient?: boolean;
-        is_headless?: boolean;
-        session_options?: Record<string, boolean>;
-        onProgress?: LivelinkProgressCallback;
-    }): Promise<Livelink> {
-        console.debug(`Starting new session on scene '${scene_id}'`);
-        onProgress?.("creating-session");
-        const session = await Session.create({ scene_id, token, is_transient, options: session_options });
-        return await Livelink.join({ session, is_headless, onProgress });
-    }
-
-    /**
-     * Try to join an existing session on the specified scene, if none is found
-     * fallback to starting a new one.
-     *
-     * @param params
-     * @param params.scene_id The id of the scene to join
-     * @param params.token The public access token or the user token which must
-     * have at least read access to the scene
-     * @param params.session_selector A function to select the session to join
-     * among the list of available sessions. If no session is found, the function should return
-     * null to fallback to starting a new session.
-     * @param params.is_transient  Whether the session should be transient or not.
-     * @param params.is_headless Whether the client should be headless or not.
-     * @param params.onProgress Optional callback to receive progress updates during connection.
-     *
-     * @returns A promise to a Livelink instance holding a session with the
-     * specified scene
-     *
-     * @throws If the session could not be joined or started
-     */
-    static async join_or_start({
-        scene_id,
-        token,
-        session_selector = ({ sessions }: { sessions: Array<SessionInfo> }): SessionInfo | null =>
-            sessions.find(s => s.is_transient_session === is_transient) ?? null,
-        is_transient = false,
-        is_headless = false,
-        session_options,
-        onProgress,
-    }: {
-        scene_id: UUID;
-        token: string;
-        session_selector?: SessionSelector;
-        is_transient?: boolean;
-        is_headless?: boolean;
-        session_options?: Record<string, boolean>;
-        onProgress?: LivelinkProgressCallback;
-    }): Promise<Livelink> {
-        console.debug(`Looking for sessions on scene '${scene_id}'`);
-        onProgress?.("finding-session");
-        const session = await Session.find({ scene_id, token, session_selector });
-
-        if (session === null) {
-            console.debug(
-                `There's no session currently running on scene '${scene_id}' and satisfiying the provided selector criteria`,
-            );
-            return await Livelink.start({ scene_id, token, is_transient, is_headless, session_options, onProgress });
-        }
-
-        try {
-            console.debug("Found session, joining...", session);
-            return await Livelink.join({ session, is_headless, onProgress });
-        } catch {
-            console.error(`Failed to join session '${session.session_id}', trying again with another session.`);
-
-            return await Livelink.join_or_start({
-                scene_id,
-                token,
-                // Do not try to connect to the faulty session again.
-                session_selector: ({ sessions }: { sessions: Array<SessionInfo> }) => {
-                    sessions = sessions.filter(s => s.session_id !== session.session_id);
-                    return sessions.length === 0 ? null : session_selector({ sessions });
-                },
-                is_transient,
-                is_headless,
-                session_options,
-                onProgress,
-            });
-        }
-    }
+    static readonly _session_class = Session;
 
     /**
      * Join an existing session.
@@ -352,7 +249,7 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
      * @throws RangeError if a rate falls outside the `(0, 125]` range.
      */
     restartUpdateLoop(rates: Required<UpdateLoopRates>): void {
-        this._startUpdateLoop(rates);
+        this.startUpdateLoop(rates);
     }
 
     /**
@@ -367,14 +264,14 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
     }
 
     /**
-     * @experimental
+     * @deprecated Use {@link startUpdateLoop}.
      *
      * @param rates The rates at which the changes are flushed to the server.
      *
      * @throws RangeError if a rate falls outside the `(0, 125]` range.
      */
     async startHeadlessClient(rates: UpdateLoopRates = {}): Promise<void> {
-        this._startUpdateLoop(rates);
+        this.startUpdateLoop(rates);
     }
 
     /**

@@ -5,6 +5,7 @@ import type {
     Enums,
     Events,
     LivelinkCore,
+    UUID,
     Vec2,
     Vec2u16,
     Vec3,
@@ -21,7 +22,8 @@ import type { FrameViewport } from "./rendering/streaming/FrameViewport";
 import { RemoteStream } from "./rendering/streaming/RemoteStream";
 import type { SceneBase } from "./scene/Scene";
 import type { Entity } from "./scene/Entity";
-import type { Session } from "./session/Session";
+import type { Session, SessionSelector } from "./session/Session";
+import type { SessionInfo } from "./session/SessionInfo";
 
 /**
  * Represents the various stages of the Livelink connection process.
@@ -90,6 +92,30 @@ export type UpdateLoopRates = {
 };
 
 /**
+ * What the shared factories ({@link LivelinkBase.start}, {@link LivelinkBase.join_or_start}) need of
+ * an SDK's Livelink class: the session class it joins with, and its own `join`.
+ *
+ * Not internal: the factories' declarations type their `this` with it, and infer the Livelink type
+ * they return from it. Stripped, they would return `unknown` to the SDKs' consumers.
+ */
+type LivelinkClass<SessionType extends Session, LivelinkType> = {
+    readonly _session_class: {
+        create(params: {
+            scene_id: UUID;
+            token: string;
+            is_transient?: boolean;
+            options?: Record<string, boolean>;
+        }): Promise<SessionType>;
+        find(params: { scene_id: UUID; token: string; session_selector: SessionSelector }): Promise<SessionType | null>;
+    };
+    join(params: {
+        session: SessionType;
+        is_headless?: boolean;
+        onProgress?: LivelinkProgressCallback;
+    }): Promise<LivelinkType>;
+};
+
+/**
  * Shared implementation of a livelink client facade.
  *
  * Owns the connection to the core, the wiring of the core event listeners to the session and the
@@ -125,6 +151,128 @@ export abstract class LivelinkBase<
 
     static set _api_url(url: string) {
         setApiUrl(url);
+    }
+
+    /**
+     * Start a new session on the specified scene, and join it.
+     *
+     * @param params
+     * @param params.scene_id The id of the scene to start
+     * @param params.token The public access token or the user token which must have at least read
+     * access to the scene
+     * @param params.is_transient Whether the session should be transient or not.
+     * @param params.is_headless Whether the client joins without rendering. The default depends on
+     * the SDK: a browser renders, an agent does not.
+     * @param params.session_options The options of the session.
+     * @param params.onProgress Optional callback to receive progress updates during connection.
+     *
+     * @returns A promise to a Livelink instance holding a session with the specified scene
+     *
+     * @throws If the session could not be started
+     */
+    static async start<SessionType extends Session, LivelinkType>(
+        this: LivelinkClass<SessionType, LivelinkType>,
+        {
+            scene_id,
+            token,
+            is_transient = false,
+            is_headless,
+            session_options,
+            onProgress,
+        }: {
+            scene_id: UUID;
+            token: string;
+            is_transient?: boolean;
+            is_headless?: boolean;
+            session_options?: Record<string, boolean>;
+            onProgress?: LivelinkProgressCallback;
+        },
+    ): Promise<LivelinkType> {
+        console.debug(`Starting new session on scene '${scene_id}'`);
+        onProgress?.("creating-session");
+        const session = await this._session_class.create({ scene_id, token, is_transient, options: session_options });
+        return await this.join({ session, is_headless, onProgress });
+    }
+
+    /**
+     * Try to join an existing session on the specified scene; if none is found, start a new one.
+     *
+     * @param params
+     * @param params.scene_id The id of the scene to join
+     * @param params.token The public access token or the user token which must have at least read
+     * access to the scene
+     * @param params.session_selector A function to select the session to join among the list of
+     * available sessions. If no session is found, the function should return null to fall back to
+     * starting a new session.
+     * @param params.is_transient Whether the session should be transient or not.
+     * @param params.is_headless Whether the client joins without rendering. The default depends on
+     * the SDK: a browser renders, an agent does not.
+     * @param params.session_options The options of a session started.
+     * @param params.onProgress Optional callback to receive progress updates during connection.
+     *
+     * @returns A promise to a Livelink instance holding a session with the specified scene
+     *
+     * @throws If the session could not be joined or started
+     */
+    static async join_or_start<SessionType extends Session, LivelinkType>(
+        this: LivelinkClass<SessionType, LivelinkType>,
+        {
+            scene_id,
+            token,
+            session_selector = ({ sessions }: { sessions: Array<SessionInfo> }): SessionInfo | null =>
+                sessions.find(s => s.is_transient_session === is_transient) ?? null,
+            is_transient = false,
+            is_headless,
+            session_options,
+            onProgress,
+        }: {
+            scene_id: UUID;
+            token: string;
+            session_selector?: SessionSelector;
+            is_transient?: boolean;
+            is_headless?: boolean;
+            session_options?: Record<string, boolean>;
+            onProgress?: LivelinkProgressCallback;
+        },
+    ): Promise<LivelinkType> {
+        console.debug(`Looking for sessions on scene '${scene_id}'`);
+        onProgress?.("finding-session");
+        const session = await this._session_class.find({ scene_id, token, session_selector });
+
+        if (session === null) {
+            console.debug(
+                `There's no session currently running on scene '${scene_id}' and satisfiying the provided selector criteria`,
+            );
+            return await (LivelinkBase.start<SessionType, LivelinkType>).call(this, {
+                scene_id,
+                token,
+                is_transient,
+                is_headless,
+                session_options,
+                onProgress,
+            });
+        }
+
+        try {
+            console.debug("Found session, joining...", session);
+            return await this.join({ session, is_headless, onProgress });
+        } catch {
+            console.error(`Failed to join session '${session.session_id}', trying again with another session.`);
+
+            return await (LivelinkBase.join_or_start<SessionType, LivelinkType>).call(this, {
+                scene_id,
+                token,
+                // Do not try to connect to the faulty session again.
+                session_selector: ({ sessions }: { sessions: Array<SessionInfo> }) => {
+                    const filtered = sessions.filter(s => s.session_id !== session.session_id);
+                    return filtered.length === 0 ? null : session_selector({ sessions: filtered });
+                },
+                is_transient,
+                is_headless,
+                session_options,
+                onProgress,
+            });
+        }
     }
 
     /**
@@ -513,6 +661,18 @@ export abstract class LivelinkBase<
             controller_rtid: controller.rtid,
             partial_pose,
         });
+    }
+
+    /**
+     * Start the loops flushing entity and scene settings changes to the server, or restart them at
+     * new rates. Starting to stream starts them too.
+     *
+     * @param rates The rates at which the changes are flushed to the server.
+     *
+     * @throws RangeError if a rate falls outside the `(0, 125]` range.
+     */
+    startUpdateLoop(rates: UpdateLoopRates = {}): void {
+        this._startUpdateLoop(rates);
     }
 
     /**

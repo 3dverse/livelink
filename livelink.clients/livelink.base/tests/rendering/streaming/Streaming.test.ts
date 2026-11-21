@@ -358,6 +358,30 @@ describe("streaming", () => {
     });
 });
 
+describe("update loop", () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("starts, then restarts at new rates, without doubling the loop", () => {
+        vi.useFakeTimers();
+        const flushes = vi.spyOn(livelink, "_updateEntities");
+
+        livelink.startUpdateLoop({ updates_per_second: 20 });
+        vi.advanceTimersByTime(1000);
+        expect(flushes).toHaveBeenCalledTimes(20);
+
+        flushes.mockClear();
+        livelink.startUpdateLoop({ updates_per_second: 10 });
+        vi.advanceTimersByTime(1000);
+        expect(flushes).toHaveBeenCalledTimes(10);
+    });
+
+    it("refuses a rate out of range", () => {
+        expect(() => livelink.startUpdateLoop({ updates_per_second: 0 })).toThrow(RangeError);
+    });
+});
+
 describe("receiving frames", () => {
     function receiveFrame({
         renderer_timestamp,
