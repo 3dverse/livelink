@@ -47,11 +47,15 @@ export * from "./rendering/camera/CameraControllerPreset";
 export * as CameraControllerPresets from "./rendering/camera/CameraControllerPresets";
 export * from "./rendering/camera/CameraProjection";
 
-export * from "./rendering/streaming/FrameMetaData";
+export * from "@livelink.base/rendering/streaming/FrameMetaData";
+export * from "@livelink.base/rendering/streaming/EncodedFrame";
+export * from "@livelink.base/rendering/streaming/EncodedFrameConsumer";
+export * from "@livelink.base/rendering/streaming/DecodedFrame";
+export * from "@livelink.base/rendering/streaming/DecodedFrameConsumer";
+export * from "@livelink.base/rendering/streaming/FrameDecoder";
 export * from "./rendering/streaming/SoftwareDecoder";
 export * from "./rendering/streaming/WebCodecsDecoder";
-export * from "./rendering/streaming/EncodedFrameConsumer";
-export * from "./rendering/streaming/DecodedFrameConsumer";
+export type { DecodedPixels } from "./rendering/streaming/RemoteFrameProxy";
 
 export * from "./rendering/contexts/Context2D";
 export * from "./rendering/contexts/ContextWebGL";

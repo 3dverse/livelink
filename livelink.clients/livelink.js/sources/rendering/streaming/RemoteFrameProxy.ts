@@ -1,13 +1,21 @@
 //------------------------------------------------------------------------------
 import type { Enums, Commands, Vec2i, Vec2u16 } from "@3dverse/livelink.core";
 import { RelativeRect } from "@livelink.base/rendering/surfaces/RelativeRect";
+import type { DecodedFrame } from "@livelink.base/rendering/streaming/DecodedFrame";
+import type { DecodedFrameConsumer } from "@livelink.base/rendering/streaming/DecodedFrameConsumer";
 
 //------------------------------------------------------------------------------
 import { Livelink } from "../../Livelink";
 import { Viewport } from "../camera/Viewport";
 import { RenderingSurfaceBase } from "../surfaces/RenderingSurfaceBase";
-import { DecodedFrameConsumer } from "./DecodedFrameConsumer";
-import { DecodedFrame } from "./EncodedFrameConsumer";
+
+/**
+ * What the decoded pixels are held in for a consumer taking the frames of either browser decoder:
+ * a `VideoFrame` from {@link WebCodecsDecoder}, an `OffscreenCanvas` from {@link SoftwareDecoder}.
+ *
+ * @category Streaming
+ */
+export type DecodedPixels = VideoFrame | OffscreenCanvas;
 
 /**
  * A remote frame proxy represents the surface on which the remote renderer will draw.
@@ -25,7 +33,7 @@ import { DecodedFrame } from "./EncodedFrameConsumer";
  *
  * @internal
  */
-export class RemoteFrameProxy implements DecodedFrameConsumer {
+export class RemoteFrameProxy implements DecodedFrameConsumer<DecodedPixels> {
     /**
      * Owning Livelink instance.
      */
@@ -113,10 +121,14 @@ export class RemoteFrameProxy implements DecodedFrameConsumer {
     }
 
     /**
+     * Updates the viewports' camera projections from the frame, then draws it.
+     *
      * Skips drawing (not decoding) frames still at a stale size, so a pending resize/viewport
      * change can't flash a mismatched composite — the last good frame just stays on screen.
      */
-    consumeDecodedFrame({ decoded_frame }: { decoded_frame: DecodedFrame }): void {
+    consumeDecodedFrame({ decoded_frame }: { decoded_frame: DecodedFrame<DecodedPixels> }): void {
+        this.#updateCameraProjections({ decoded_frame });
+
         const [width, height] = decoded_frame.dimensions_in_pixels;
         if (width !== this.#dimensions[0] || height !== this.#dimensions[1]) {
             return;
@@ -184,6 +196,18 @@ export class RemoteFrameProxy implements DecodedFrameConsumer {
         this.#remote_frame_dimensions = this.#dimensions;
 
         return this.#dimensions;
+    }
+
+    /**
+     * Gives each of the current client's cameras in the frame to the viewport showing it.
+     */
+    #updateCameraProjections({ decoded_frame }: { decoded_frame: DecodedFrame<DecodedPixels> }): void {
+        const viewports = this.viewports;
+        for (const frame_camera_transform of decoded_frame.meta_data.current_client_cameras) {
+            const camera_rtid = frame_camera_transform.camera_entity.rtid;
+            const viewport = viewports.find(v => v.camera_projection?.camera_entity.rtid === camera_rtid);
+            viewport?.camera_projection?.updateFromFrameCameraTransform({ frame_camera_transform });
+        }
     }
 
     /**

@@ -7,7 +7,8 @@ import { RelativeRect } from "@livelink.base/rendering/surfaces/RelativeRect";
 //------------------------------------------------------------------------------
 import { Viewport } from "../camera/Viewport";
 import { RenderingSurfaceEvents, RenderingSurfaceResizedEvent } from "./RenderingSurfaceEvents";
-import { DecodedFrame } from "../streaming/EncodedFrameConsumer";
+import type { DecodedFrame } from "@livelink.base/rendering/streaming/DecodedFrame";
+import type { DecodedPixels } from "../streaming/RemoteFrameProxy";
 
 /**
  * Abstract class for rendering surfaces.
@@ -32,7 +33,7 @@ export abstract class RenderingSurfaceBase extends TypedEventTarget<RenderingSur
     /**
      *
      */
-    #last_draw_data: DecodedFrame | null = null;
+    #last_draw_data: DecodedFrame<DecodedPixels> | null = null;
 
     /**
      * Normalized dimensions and offset of the surface relative to the remote rendering surface.
@@ -113,7 +114,7 @@ export abstract class RenderingSurfaceBase extends TypedEventTarget<RenderingSur
      * @param params
      * @param params.decoded_frame - The frame to draw.
      */
-    drawFrame({ decoded_frame }: { decoded_frame: DecodedFrame }): void {
+    drawFrame({ decoded_frame }: { decoded_frame: DecodedFrame<DecodedPixels> }): void {
         this.#last_draw_data = decoded_frame;
         this._drawFrame({ decoded_frame });
     }
@@ -208,7 +209,7 @@ export abstract class RenderingSurfaceBase extends TypedEventTarget<RenderingSur
      * @param params
      * @param params.decoded_frame - The frame to draw.
      */
-    protected abstract _drawFrame({ decoded_frame }: { decoded_frame: DecodedFrame }): void;
+    protected abstract _drawFrame({ decoded_frame }: { decoded_frame: DecodedFrame<DecodedPixels> }): void;
 
     /**
      * Checks if the last drawn frame's pixels have been closed.

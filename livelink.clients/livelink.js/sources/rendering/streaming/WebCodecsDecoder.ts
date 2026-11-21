@@ -2,9 +2,10 @@
 import type { Enums, Vec2i } from "@3dverse/livelink.core";
 
 //------------------------------------------------------------------------------
-import { FrameMetaData } from "./FrameMetaData";
-import { EncodedFrame, EncodedFrameConsumer } from "./EncodedFrameConsumer";
-import { DecodedFrameConsumer } from "./DecodedFrameConsumer";
+import type { FrameMetaData } from "@livelink.base/rendering/streaming/FrameMetaData";
+import type { EncodedFrame } from "@livelink.base/rendering/streaming/EncodedFrame";
+import type { EncodedFrameConsumer } from "@livelink.base/rendering/streaming/EncodedFrameConsumer";
+import { FrameDecoder } from "@livelink.base/rendering/streaming/FrameDecoder";
 
 /**
  * A decoder that uses the WebCodecs API to decode video frames.
@@ -18,7 +19,7 @@ import { DecodedFrameConsumer } from "./DecodedFrameConsumer";
  *
  * @category Streaming
  */
-export class WebCodecsDecoder extends EncodedFrameConsumer {
+export class WebCodecsDecoder extends FrameDecoder<VideoFrame> {
     /**
      * Find a supported codec that can be decoded by the WebCodecs API.
      *
@@ -135,15 +136,6 @@ export class WebCodecsDecoder extends EncodedFrameConsumer {
     #last_frame: VideoFrame | null = null;
 
     /**
-     * Create a new WebCodecsDecoder that will send the decoded frames to the given frame consumer.
-     *
-     * @param frame_consumer - The frame consumer that will receive the decoded frames
-     */
-    constructor({ decoded_frame_consumer }: { decoded_frame_consumer: DecodedFrameConsumer }) {
-        super({ decoded_frame_consumer });
-    }
-
-    /**
      * Configure the decoder with the codec and frame dimensions.
      * This method replaces the constructor to allow for async initialization.
      */
@@ -248,7 +240,7 @@ export class WebCodecsDecoder extends EncodedFrameConsumer {
             return;
         }
 
-        super._onFrameDecoded({
+        this._onFrameDecoded({
             decoded_frame: {
                 pixels: decoded_frame,
                 dimensions_in_pixels: [decoded_frame.displayWidth, decoded_frame.displayHeight],

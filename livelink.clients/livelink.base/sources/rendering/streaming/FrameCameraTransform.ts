@@ -1,8 +1,13 @@
+//------------------------------------------------------------------------------
 import type { Mat4, Quat, Vec3 } from "@3dverse/livelink.core";
+
+//------------------------------------------------------------------------------
 import type { Entity } from "../../scene/Entity";
 
 /**
  * @internal
+ *
+ * The pose of a camera in a rendered frame.
  */
 export type FrameCameraTransform = {
     /**

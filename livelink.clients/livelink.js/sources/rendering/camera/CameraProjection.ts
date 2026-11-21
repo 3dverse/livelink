@@ -7,7 +7,7 @@ import type { Components, Mat4, Quat, Vec2, Vec3 } from "@3dverse/livelink.core"
 //------------------------------------------------------------------------------
 import { Entity } from "../../scene/Entity";
 import { Viewport } from "./Viewport";
-import { FrameCameraTransform } from "../streaming/FrameCameraTransform";
+import type { FrameCameraTransform } from "@livelink.base/rendering/streaming/FrameCameraTransform";
 import { EntityUpdatedEvent } from "@livelink.base/scene/EntityEvents";
 import { quaternionToEuler } from "@livelink.base/maths";
 

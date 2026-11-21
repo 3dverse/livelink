@@ -8,9 +8,10 @@ import BWDecoder from "../../../external/Decoder.js";
 import YUVCanvas from "../../../external/YUVCanvas.js";
 
 //------------------------------------------------------------------------------
-import { FrameMetaData } from "./FrameMetaData.js";
-import { EncodedFrame, EncodedFrameConsumer } from "./EncodedFrameConsumer.js";
-import { DecodedFrameConsumer } from "./DecodedFrameConsumer.js";
+import type { FrameMetaData } from "@livelink.base/rendering/streaming/FrameMetaData";
+import type { EncodedFrame } from "@livelink.base/rendering/streaming/EncodedFrame";
+import type { EncodedFrameConsumer } from "@livelink.base/rendering/streaming/EncodedFrameConsumer";
+import { FrameDecoder } from "@livelink.base/rendering/streaming/FrameDecoder";
 
 /**
  * @internal
@@ -73,7 +74,7 @@ interface IBWDecoder {
  *
  * @category Streaming
  */
-export class SoftwareDecoder extends EncodedFrameConsumer {
+export class SoftwareDecoder extends FrameDecoder<OffscreenCanvas> {
     /**
      * Broadway software decoder instance.
      */
@@ -88,16 +89,6 @@ export class SoftwareDecoder extends EncodedFrameConsumer {
      * YUV canvas to draw and convert the decoded frame to RGB.
      */
     #yuv_canvas: YUVCanvas | null = null;
-
-    /**
-     * Create a new software decoder.
-     *
-     * @param params
-     * @param params.decoded_frame_consumer - The decoded frame consumer that will receive the decoded frames
-     */
-    constructor({ decoded_frame_consumer }: { decoded_frame_consumer: DecodedFrameConsumer }) {
-        super({ decoded_frame_consumer });
-    }
 
     /**
      * Configure the decoder with the codec and frame dimensions.
@@ -196,7 +187,7 @@ export class SoftwareDecoder extends EncodedFrameConsumer {
         });
 
         const meta_data = infos[0];
-        super._onFrameDecoded({
+        this._onFrameDecoded({
             decoded_frame: {
                 pixels: this.#offscreen_canvas!,
                 dimensions_in_pixels: [width, height],

@@ -1,15 +1,26 @@
 //------------------------------------------------------------------------------
-import type { Enums, Commands, Events, LivelinkCore, Queries, UUID, Vec2i } from "@3dverse/livelink.core";
+import type {
+    Enums,
+    Commands,
+    Events,
+    LivelinkCore,
+    Mat4,
+    Quat,
+    Queries,
+    UUID,
+    Vec2i,
+    Vec3,
+} from "@3dverse/livelink.core";
 import { DynamicLoader } from "@3dverse/livelink.core";
 import { LivelinkBase, type LivelinkProgressCallback, type UpdateLoopRates } from "@livelink.base/LivelinkBase";
 import type { SessionSelector } from "@livelink.base/session/Session";
 import type { SessionInfo } from "@livelink.base/session/SessionInfo";
 
 //------------------------------------------------------------------------------
-import { EncodedFrameConsumer } from "./rendering/streaming/EncodedFrameConsumer";
-import { DecodedFrameConsumer } from "./rendering/streaming/DecodedFrameConsumer";
-import { convertRawFrameMetaDataToFrameMetaData } from "./rendering/streaming/FrameMetaData";
-import { RemoteFrameProxy } from "./rendering/streaming/RemoteFrameProxy";
+import type { EncodedFrameConsumer } from "@livelink.base/rendering/streaming/EncodedFrameConsumer";
+import type { DecodedFrameConsumer } from "@livelink.base/rendering/streaming/DecodedFrameConsumer";
+import type { FrameMetaData } from "@livelink.base/rendering/streaming/FrameMetaData";
+import { RemoteFrameProxy, type DecodedPixels } from "./rendering/streaming/RemoteFrameProxy";
 import { Viewport } from "./rendering/camera/Viewport";
 
 import { Scene } from "./scene/Scene";
@@ -271,7 +282,7 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
      * If no custom decoded frame consumer is needed, this can be passed to instanciate {@link EncodedFrameConsumer}
      * implementations.
      */
-    get default_decoded_frame_consumer(): DecodedFrameConsumer {
+    get default_decoded_frame_consumer(): DecodedFrameConsumer<DecodedPixels> {
         return this.#remote_frame_proxy;
     }
 
@@ -596,13 +607,7 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
      */
     #onFrameReceived = ({ encoded_frame, meta_data: raw_frame_meta_data }: Events.FrameReceivedEvent): void => {
         this.session._updateClients({ client_data: raw_frame_meta_data.clients });
-        const meta_data = convertRawFrameMetaDataToFrameMetaData({
-            raw_frame_meta_data,
-            client_id: this.session.client_id!,
-            entity_registry: this.scene._entity_registry,
-            viewports: this.viewports,
-            resolve_client: this.session.getClient,
-        });
+        const meta_data = this.#convertRawFrameMetaData({ raw_frame_meta_data });
 
         this.#updateFrameDeltaTime(raw_frame_meta_data.renderer_timestamp);
 
@@ -610,6 +615,110 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
             encoded_frame: { video_stream: encoded_frame, meta_data },
         });
     };
+
+    /**
+     * The meta data of a frame, from the raw meta data the renderer sends with it. Cameras the
+     * scene does not know are skipped, and so are the other clients' views of the cameras this
+     * client controls: their pose is known here first.
+     */
+    #convertRawFrameMetaData({ raw_frame_meta_data }: { raw_frame_meta_data: Events.RawFrameMetaData }): FrameMetaData {
+        const meta_data: FrameMetaData = {
+            renderer_timestamp: raw_frame_meta_data.renderer_timestamp,
+            frame_counter: raw_frame_meta_data.frame_counter,
+            current_client_cameras: [],
+            other_clients_cameras: [],
+        };
+
+        for (const client_meta_data of raw_frame_meta_data.clients) {
+            const is_current_client = client_meta_data.client_id === this.session.client_id;
+
+            for (const { camera_rtid, ws_from_ls } of client_meta_data.viewports) {
+                const camera_entity = this.scene._entity_registry.get({ entity_rtid: camera_rtid });
+                if (!camera_entity) {
+                    continue;
+                }
+
+                const frame_camera_transform = {
+                    camera_entity,
+                    world_from_view_matrix: ws_from_ls,
+                    world_position: this.#worldPosition(ws_from_ls),
+                    world_orientation: this.#worldQuaternion(ws_from_ls),
+                };
+
+                if (is_current_client) {
+                    meta_data.current_client_cameras.push(frame_camera_transform);
+                    continue;
+                }
+
+                const viewport = this.viewports.find(v => v.camera_projection?.camera_entity.rtid === camera_rtid);
+                if (viewport?.is_camera_controlled_by_current_client) {
+                    continue;
+                }
+
+                meta_data.other_clients_cameras.push({
+                    ...frame_camera_transform,
+                    client: this.session.getClient(client_meta_data),
+                });
+            }
+        }
+
+        return meta_data;
+    }
+
+    /**
+     * The camera's world position, from its world matrix.
+     */
+    #worldPosition(worldMatrix: Mat4): Vec3 {
+        return [worldMatrix[12], worldMatrix[13], worldMatrix[14]];
+    }
+
+    /**
+     * The camera's world orientation, from its world matrix.
+     */
+    #worldQuaternion(worldMatrix: Mat4): Quat {
+        const quaternion = [0, 0, 0, 0];
+        const m11 = worldMatrix[0];
+        const m12 = worldMatrix[1];
+        const m13 = worldMatrix[2];
+
+        const m21 = worldMatrix[4];
+        const m22 = worldMatrix[5];
+        const m23 = worldMatrix[6];
+
+        const m31 = worldMatrix[8];
+        const m32 = worldMatrix[9];
+        const m33 = worldMatrix[10];
+
+        const trace = m11 + m22 + m33;
+
+        if (trace > 0) {
+            const s = 0.5 / Math.sqrt(trace + 1.0);
+            quaternion[3] = 0.25 / s;
+            quaternion[0] = (m23 - m32) * s;
+            quaternion[1] = (m31 - m13) * s;
+            quaternion[2] = (m12 - m21) * s;
+        } else if (m11 > m22 && m11 > m33) {
+            const s = 2.0 * Math.sqrt(1.0 + m11 - m22 - m33);
+            quaternion[3] = (m23 - m32) / s;
+            quaternion[0] = 0.25 * s;
+            quaternion[1] = (m12 + m21) / s;
+            quaternion[2] = (m13 + m31) / s;
+        } else if (m22 > m33) {
+            const s = 2.0 * Math.sqrt(1.0 + m22 - m11 - m33);
+            quaternion[3] = (m31 - m13) / s;
+            quaternion[0] = (m12 + m21) / s;
+            quaternion[1] = 0.25 * s;
+            quaternion[2] = (m23 + m32) / s;
+        } else {
+            const s = 2.0 * Math.sqrt(1.0 + m33 - m11 - m22);
+            quaternion[3] = (m12 - m21) / s;
+            quaternion[0] = (m13 + m31) / s;
+            quaternion[1] = (m23 + m32) / s;
+            quaternion[2] = 0.25 * s;
+        }
+
+        return quaternion as Quat;
+    }
 
     /**
      *

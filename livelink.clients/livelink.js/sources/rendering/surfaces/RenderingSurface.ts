@@ -11,7 +11,8 @@ import { RelativeRect } from "@livelink.base/rendering/surfaces/RelativeRect";
 import type { Vec2i } from "@3dverse/livelink.core";
 import type { ContextProvider } from "../contexts/ContextProvider";
 import { RenderingSurfaceResizedEvent } from "./RenderingSurfaceEvents";
-import { DecodedFrame } from "../streaming/EncodedFrameConsumer";
+import type { DecodedFrame } from "@livelink.base/rendering/streaming/DecodedFrame";
+import type { DecodedPixels } from "../streaming/RemoteFrameProxy";
 
 /**
  * @category Rendering Contexts
@@ -173,7 +174,7 @@ export class RenderingSurface extends RenderingSurfaceBase {
     /**
      * @internal
      */
-    protected _drawFrame({ decoded_frame }: { decoded_frame: DecodedFrame }): void {
+    protected _drawFrame({ decoded_frame }: { decoded_frame: DecodedFrame<DecodedPixels> }): void {
         this.#context.drawFrameSection({
             frame_section: {
                 pixels: decoded_frame.pixels,
