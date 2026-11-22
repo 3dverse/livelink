@@ -9,6 +9,7 @@ with one docker command.
 | Sample                                 | Source                                                                            | Shows                                                               |
 | -------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | [`quickstart/`](quickstart/)           | an in-memory recording, no infra to start                                         | the minimal ingestion example                                       |
+| [`image-capture/`](image-capture/)     | the scene itself, no infra to start                                               | an image client: JPEG images of the scene from a camera of its own  |
 | [`mqtt-ingestion/`](mqtt-ingestion/)   | a Mosquitto broker fed by [mqtt-sim](https://github.com/marcelo-6/mqtt-sim)       | wildcard fan-out — one mapping, six entities, identity in the topic |
 | [`opcua-ingestion/`](opcua-ingestion/) | Microsoft's [iot-edge-opc-plc](https://github.com/Azure-Samples/iot-edge-opc-plc) | one signal per part of a machine cell, spawned into an empty scene  |
 
@@ -58,6 +59,19 @@ One terminal from the livelink.samples root:
 ```
 npm run agent-sample:quickstart
 ```
+
+## Running the image capture
+
+One terminal from the livelink.samples root:
+```
+npm run agent-sample:image-capture
+```
+
+It starts a transient session as an *image client*: a rendering client configured with the
+`"jpeg"` codec, for which the renderer renders only the frames asked for. It gives the client a
+camera of its own, waits for the scene's assets, then orbits the camera around the scene and
+captures one image per view, written to a new temporary directory whose path it prints. Set
+`SCENE_ID` to capture another scene.
 
 ## Running the mqtt & opcua samples
 

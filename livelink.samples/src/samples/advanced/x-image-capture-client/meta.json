@@ -1,0 +1,4 @@
+{
+  "title": "Image Capture Client",
+  "summary": "A second client rendering JPEG images on request: capture what the viewer sees and download it."
+}
