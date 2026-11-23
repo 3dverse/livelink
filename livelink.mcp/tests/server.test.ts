@@ -644,6 +644,75 @@ describe("the client's frame", () => {
 });
 
 //------------------------------------------------------------------------------
+describe("picking", () => {
+    it("asks the renderer through the client's camera, at the center of the pixel", async () => {
+        const livelink = new FakeLivelink(new FakeScene());
+        const { callJson } = await makeHarness({ livelink });
+        const joined = (await callJson("join_session", { session_id: SESSION_ID, width: 640, height: 358 })) as {
+            camera_entity_id: UUID;
+        };
+
+        await callJson("pick_entity", { session_id: SESSION_ID, x: 0, y: 359 });
+
+        const [{ camera_entity, screen_position }] = livelink.castScreenSpaceRay.mock.lastCall!;
+        expect((camera_entity as FakeEntity).id).toBe(joined.camera_entity_id);
+        // The images are the frame as encoded: 640x360.
+        expect(screen_position[0]).toBeCloseTo(0.5 / 640);
+        expect(screen_position[1]).toBeCloseTo(359.5 / 360);
+    });
+
+    it("answers the entity hit, with its linkage, the point and the normal", async () => {
+        const livelink = new FakeLivelink(new FakeScene());
+        const { callJson } = await makeHarness({ livelink });
+        await callJson("join_session", { session_id: SESSION_ID });
+        const door = new FakeEntity({ id: uuid(7), name: "door", components: { lineage: { value: [uuid(9)] } } });
+        livelink.castScreenSpaceRay.mockResolvedValueOnce({
+            entity: door,
+            world_position: [1, 2, 3],
+            world_normal: [0, 0, 1],
+        });
+
+        expect(await callJson("pick_entity", { session_id: SESSION_ID, x: 10, y: 20 })).toEqual({
+            hit: true,
+            entity: { id: uuid(7), name: "door", linkage: [uuid(9)] },
+            world_position: [1, 2, 3],
+            world_normal: [0, 0, 1],
+        });
+    });
+
+    it("answers a hit on an entity this client does not know, and a miss", async () => {
+        const livelink = new FakeLivelink(new FakeScene());
+        const { callJson } = await makeHarness({ livelink });
+        await callJson("join_session", { session_id: SESSION_ID });
+        livelink.castScreenSpaceRay.mockResolvedValueOnce({
+            entity: null,
+            world_position: [1, 2, 3],
+            world_normal: [0, 1, 0],
+        });
+
+        expect(await callJson("pick_entity", { session_id: SESSION_ID, x: 1, y: 1 })).toEqual({
+            hit: true,
+            entity: null,
+            world_position: [1, 2, 3],
+            world_normal: [0, 1, 0],
+        });
+        expect(await callJson("pick_entity", { session_id: SESSION_ID, x: 1, y: 1 })).toEqual({ hit: false });
+    });
+
+    it("refuses a pixel outside the images, without asking the renderer", async () => {
+        const livelink = new FakeLivelink(new FakeScene());
+        const { call, callJson } = await makeHarness({ livelink });
+        await callJson("join_session", { session_id: SESSION_ID, width: 640, height: 358 });
+
+        const result = await call("pick_entity", { session_id: SESSION_ID, x: 640, y: 0 });
+
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain("Pixel (640, 0) is outside the images, which are 640x360.");
+        expect(livelink.castScreenSpaceRay).not.toHaveBeenCalled();
+    });
+});
+
+//------------------------------------------------------------------------------
 describe("component types", () => {
     it("serves the component types", async () => {
         const { client } = await makeHarness({ livelink: new FakeLivelink(new FakeScene()) });

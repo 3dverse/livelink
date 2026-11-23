@@ -39,6 +39,7 @@ It loads the 3dverse core's runtime from the 3dverse CDN when it starts, so it n
 | `list_sessions`                                  | The running sessions of a scene.                                                         |
 | `join_session`, `start_session`, `leave_session` | Join a running session, start one (transient by default), leave one.                     |
 | `capture_image`                                  | A JPEG image of what the client's camera sees.                                           |
+| `pick_entity`                                    | The entity at a pixel of the images, with the point hit and its normal.                  |
 | `get_scene`                                      | The entity tree, from the roots or under an entity, to a depth and a number of entities. |
 | `find_entities`                                  | Entities by name, or by the components they have and have not.                           |
 | `get_entity`                                     | An entity's name, parent, visibility and components' values.                             |
@@ -49,7 +50,7 @@ It loads the 3dverse core's runtime from the 3dverse CDN when it starts, so it n
 
 The `livelink://component-types` resource gives every component's fields and types, from the installed `@3dverse/livelink.core`.
 
-Joining or starting a session sets up the client's frame before answering: the images' size (`width` and `height`, 1280x720 by default) and a camera entity of its own, whose id the join answers. The camera renders with the default render graph through a perspective lens, from the scene's default camera transform, unless the join gives it other components (`camera`). The agent moves it with `update_entity`, like any entity, and `capture_image` renders what it sees. The camera is transient, and deleted when the client leaves.
+Joining or starting a session sets up the client's frame before answering: the images' size (`width` and `height`, 1280x720 by default) and a camera entity of its own, whose id the join answers. The camera renders with the default render graph through a perspective lens, from the scene's default camera transform, unless the join gives it other components (`camera`). The agent moves it with `update_entity`, like any entity, and `capture_image` renders what it sees. `pick_entity` tells which entity shows at a pixel of the images: the renderer casts a ray through the pixel from the camera's current pose, so the camera must not have moved since the image. The camera is transient, and deleted when the client leaves.
 
 Updates and deletions of existing entities are saved to the scene when the session is not transient and the token has write access to the scene. They are saved by the update loop's broadcast, once per second: leaving a session waits for it. Entities created through Livelink are transient: they are never saved to the scene.
 

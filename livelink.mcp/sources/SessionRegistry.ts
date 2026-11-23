@@ -1,5 +1,5 @@
 //------------------------------------------------------------------------------
-import type { CapturedFrame, Entity, Livelink, UUID, Vec2u16 } from "@3dverse/livelink-agent";
+import type { CapturedFrame, Entity, Livelink, UUID, Vec2u16, Vec3 } from "@3dverse/livelink-agent";
 
 //------------------------------------------------------------------------------
 import { ClientFrame, type FrameRequest } from "./ClientFrame";
@@ -51,6 +51,12 @@ export type ConnectedSession = {
  * A frame captured, and whether the scene's assets had finished loading.
  */
 export type Capture = { frame: CapturedFrame; camera_entity: Entity; assets_loaded: boolean };
+
+/**
+ * What a pixel of the images shows: the entity hit, null for one this client does not know, and
+ * the point hit and the surface's normal there, in world space.
+ */
+export type Picked = { entity: Entity | null; world_position: Vec3; world_normal: Vec3 };
 
 /**
  * The sessions the server is connected to, keyed by session id.
@@ -228,6 +234,35 @@ export class SessionRegistry {
             throw notJoined({ session_id });
         }
         return record.livelink;
+    }
+
+    /**
+     * What the client's camera shows at a pixel of its images, the renderer casting a ray through
+     * the pixel's center from the camera's current pose. Null when the ray hits nothing.
+     *
+     * @throws If the pixel is outside the images.
+     */
+    pick({ session_id, x, y }: { session_id: UUID; x: number; y: number }): Promise<Picked | null> {
+        const record = this.#records.get(session_id);
+        if (!record) {
+            throw notJoined({ session_id });
+        }
+
+        const [width, height] = record.frame.frame_dimensions;
+        if (x >= width || y >= height) {
+            throw new Error(`Pixel (${x}, ${y}) is outside the images, which are ${width}x${height}.`);
+        }
+
+        const { camera_entity } = record.frame;
+        return this.run({
+            session_id,
+            what: `Picking the pixel (${x}, ${y})`,
+            operation: livelink =>
+                livelink.castScreenSpaceRay({
+                    camera_entity,
+                    screen_position: [(x + 0.5) / width, (y + 0.5) / height],
+                }),
+        });
     }
 
     /**

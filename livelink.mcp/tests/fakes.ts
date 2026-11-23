@@ -203,6 +203,15 @@ export class FakeLivelink {
         );
     });
 
+    // What the renderer finds through a camera: nothing, unless a test says otherwise.
+    castScreenSpaceRay = vi.fn(
+        async (_query: {
+            camera_entity: unknown;
+            screen_position: Vec2;
+        }): Promise<{ entity: FakeEntity | null; world_position: Array<number>; world_normal: Array<number> } | null> =>
+            null,
+    );
+
     disconnect = vi.fn(async (): Promise<void> => {});
 
     // A disconnection initiated by the server.

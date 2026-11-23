@@ -22,7 +22,8 @@ start one. Then get_scene shows the entity tree, find_entities finds entities by
 reads one entity's components, and update_entity, create_entity, delete_entities change the scene.
 
 Joining gives this server's client a camera of its own, whose entity id the join answers: capture_image shows what \
-it sees. Move it or change its lens with update_entity, like any entity, then capture again.
+it sees. Move it or change its lens with update_entity, like any entity, then capture again. pick_entity tells which \
+entity shows at a pixel of an image, while the camera has not moved since.
 
 Changes to existing entities (updates and deletions) are saved to the scene when the session is not transient and \
 the token has write access to the scene. Start a transient session to experiment without saving. Entities created \
@@ -437,6 +438,38 @@ export function createServer({ sessions, version }: { sessions: SessionRegistry;
                     },
                 ],
             };
+        },
+    );
+
+    server.registerTool(
+        "pick_entity",
+        {
+            title: "Pick the entity at a pixel",
+            description:
+                "Tell what the client's camera of a joined session shows at a pixel of its images: the entity, " +
+                "with its linkage, and the point hit and the surface's normal there, in world space. Answers hit: " +
+                "false when nothing shows there, and a null entity for one this client does not know. The ray goes " +
+                "through the camera's current pose: pick before moving the camera, to pick in the last image.",
+            inputSchema: {
+                session_id,
+                x: z.number().int().min(0).describe("The pixel's column, from the left edge of the image."),
+                y: z.number().int().min(0).describe("The pixel's row, from the top edge of the image."),
+            },
+            annotations: { readOnlyHint: true, openWorldHint: true },
+        },
+        async ({ session_id, x, y }) => {
+            const picked = await sessions.pick({ session_id, x, y });
+            if (picked === null) {
+                return result({ hit: false });
+            }
+
+            const { entity, world_position, world_normal } = picked;
+            return result({
+                hit: true,
+                entity: entity && { id: entity.id, name: entity.name, linkage: entity.lineage?.value ?? [] },
+                world_position,
+                world_normal,
+            });
         },
     );
 
