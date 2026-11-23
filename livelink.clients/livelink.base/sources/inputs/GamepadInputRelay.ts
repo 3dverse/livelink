@@ -1,4 +1,11 @@
-import type { Livelink } from "../Livelink";
+import type { Commands } from "@3dverse/livelink.core";
+
+/**
+ * Where the gamepad's state goes: the Livelink instance, of either SDK.
+ */
+type InputStateTarget = {
+    sendInputState(params: { input_state: Commands.InputStateData }): void;
+};
 
 /**
  *
@@ -132,7 +139,7 @@ export class GamepadInputRelay {
     /**
      * The Livelink instance associated with this gamepad input relay.
      */
-    #instance: Livelink;
+    #instance: InputStateTarget;
 
     /**
      * The index of the gamepad engine-side.
@@ -161,7 +168,7 @@ export class GamepadInputRelay {
      * @param params.index - The index of the gamepad, currently limited to 0 only.
      * @internal
      */
-    constructor({ instance, index }: { instance: Livelink; index: number }) {
+    constructor({ instance, index }: { instance: InputStateTarget; index: number }) {
         this.#instance = instance;
         this.#index = index;
     }

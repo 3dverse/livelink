@@ -1,6 +1,6 @@
 import { PhysicalGamepad } from "./PhysicalGamepad";
 import { Livelink } from "../Livelink";
-import { GamepadInputRelay } from "./GamepadInputRelay";
+import { GamepadInputRelay } from "@livelink.base/inputs/GamepadInputRelay";
 import { InputDevice } from "./InputDevice";
 
 /**

@@ -83,7 +83,7 @@ export * from "./rendering/surfaces/RenderingSurfaceEvents";
 export * from "./inputs/Mouse";
 export * from "./inputs/Keyboard";
 export * from "./inputs/GamepadsRegistry";
-export * from "./inputs/GamepadInputRelay";
+export * from "@livelink.base/inputs/GamepadInputRelay";
 
 export * as Maths from "threejs-math";
 
