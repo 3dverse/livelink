@@ -1,0 +1,24 @@
+{
+  // Type-checks only: esbuild bundles the server, and nothing here is published as types. The
+  // agent and the base are resolved to their sources, as the bundle resolves them.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "noImplicitOverride": true,
+    "paths": {
+      "@3dverse/livelink-agent": ["../livelink.clients/livelink.agent/sources/index.ts"],
+      "@livelink.base/_prebuild/*": ["../livelink.clients/livelink.base/_prebuild/*"],
+      "@livelink.base/*": ["../livelink.clients/livelink.base/sources/*"]
+    }
+  },
+  "include": [
+    "./sources",
+    "./tests",
+    "./vitest.config.ts",
+    "../livelink.clients/livelink.agent/sources/config/constants.d.ts"
+  ]
+}
