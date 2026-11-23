@@ -8,9 +8,9 @@ import type { Entity } from "@livelink.base/scene/Entity";
 import { Scene } from "@livelink.base/scene/Scene";
 import { Session } from "@livelink.base/session/Session";
 import type { SessionInfo } from "@livelink.base/session/SessionInfo";
+import { disableInactivityTimeout } from "@livelink.base/inactivity";
 
 //------------------------------------------------------------------------------
-import { disableInactivityTimeout } from "./inactivity";
 import { installGatewaySocketGuard } from "./nodeSocketGuard";
 
 /**

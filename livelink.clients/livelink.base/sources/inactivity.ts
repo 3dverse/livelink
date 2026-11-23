@@ -12,15 +12,14 @@ import type { ActivityWatcher } from "@3dverse/livelink.core";
 export const MAX_INACTIVITY_TIMEOUT_SECONDS = Math.floor((2 ** 31 - 1) / 1000);
 
 /**
- * Turns off the core's inactivity disconnect for an agent connection.
+ * Turns off the core's inactivity disconnect for a connection nobody is sitting at.
  *
  * The watcher exists for people: a browser client that has sent nothing but heartbeats for six
  * minutes (its defaults: a warning at 300 s, disconnection at 360 s) is a user who walked away, and
- * the gateway gets its seat back. An agent has no user to walk away, and a connection that only
- * *receives* — a {@link CameraStream} on a non-headless client, which sends nothing after its
- * setup — looks exactly like one: it was being disconnected six minutes after joining, with
- * `"inactivity"` as the reason. Whether an agent should leave a session is {@link Agent}'s
- * `leave_on_condition` policy, not a timer counting messages.
+ * the gateway gets its seat back. A program has no user to walk away, and a connection that only
+ * *receives*, a client streaming frames which sends nothing after its setup, looks exactly like
+ * one: it was being disconnected six minutes after joining, with `"inactivity"` as the reason.
+ * Whether such a client should leave a session is its own policy, not a timer counting messages.
  *
  * The watcher has no "off" switch, only timeouts, so both are pushed to the largest value its
  * timers can hold ({@link MAX_INACTIVITY_TIMEOUT_SECONDS}); setting them resets a watcher that is
