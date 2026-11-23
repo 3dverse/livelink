@@ -23,8 +23,8 @@ import type { EntityCreationOptions, SceneEntityInterface } from "./Scene";
 import { EntityUpdatedEvent, EntityVisibilityChangedEvent } from "./EntityEvents";
 import type { Transform } from "./Transform";
 import type { Aabb } from "./Aabb";
-import { ScriptEventEmitted, ScriptEventReceived, ScriptEvents } from "./ScriptEvents";
-import { TypedEventTarget } from "../TypedEventTarget";
+import { ScriptEventEmitted, type ScriptEventReceived } from "./ScriptEvents";
+import { EntityScriptEvents } from "./EntityScriptEvents";
 import { quaternionFromEuler, quaternionToEuler } from "../maths";
 import type { Client } from "../session/Client";
 import { aabbToWorld } from "./WorldTransformMath";
@@ -68,14 +68,9 @@ export class Entity extends EntityComponents {
     readonly #deleted_components = new Set<ComponentName>();
 
     /**
-     *
+     * The listeners of the entity's script events.
      */
-    readonly #script_event_received_event_target = new TypedEventTarget<ScriptEvents<ScriptEventReceived>>();
-
-    /**
-     *
-     */
-    readonly #script_event_emitted_event_target = new TypedEventTarget<ScriptEvents<ScriptEventEmitted>>();
+    readonly #script_events = new EntityScriptEvents();
 
     /**
      * @deprecated
@@ -327,13 +322,7 @@ export class Entity extends EntityComponents {
         onReceived?: (evt: ScriptEventReceived) => void;
         onEmitted?: (evt: ScriptEventEmitted) => void;
     }): void {
-        if (onReceived) {
-            this.#script_event_received_event_target.addEventListener(event_map_id + "/" + event_name, onReceived);
-        }
-
-        if (onEmitted) {
-            this.#script_event_emitted_event_target.addEventListener(event_map_id + "/" + event_name, onEmitted);
-        }
+        this.#script_events.addListener({ event_map_id, event_name, onReceived, onEmitted });
     }
 
     /**
@@ -356,13 +345,7 @@ export class Entity extends EntityComponents {
         onReceived?: (evt: ScriptEventReceived) => void;
         onEmitted?: (evt: ScriptEventEmitted) => void;
     }): void {
-        if (onReceived) {
-            this.#script_event_received_event_target.removeEventListener(event_map_id + "/" + event_name, onReceived);
-        }
-
-        if (onEmitted) {
-            this.#script_event_emitted_event_target.removeEventListener(event_map_id + "/" + event_name, onEmitted);
-        }
+        this.#script_events.removeListener({ event_map_id, event_name, onReceived, onEmitted });
     }
 
     /**
@@ -743,7 +726,7 @@ export class Entity extends EntityComponents {
         target_rtids: Array<RTID>;
         data_object: ScriptDataObject;
     }): void {
-        this.#script_event_emitted_event_target._dispatchEvent(
+        this.#script_events.dispatchEmitted(
             new ScriptEventEmitted({
                 scene: this.#scene,
                 event_name,
@@ -762,7 +745,7 @@ export class Entity extends EntityComponents {
     }: {
         script_event_received_event: ScriptEventReceived;
     }): void {
-        this.#script_event_received_event_target._dispatchEvent(script_event_received_event);
+        this.#script_events.dispatchReceived(script_event_received_event);
     }
 
     /**
