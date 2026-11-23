@@ -46,6 +46,7 @@ export * from "./rendering/camera/ViewportEvents";
 export * from "./rendering/camera/CameraController";
 export * from "./rendering/camera/CameraControllerPreset";
 export * as CameraControllerPresets from "./rendering/camera/CameraControllerPresets";
+export type { Ray, ProjectionViewport } from "@livelink.base/rendering/camera/CameraProjection";
 export * from "./rendering/camera/CameraProjection";
 
 export * from "@livelink.base/rendering/streaming/FrameMetaData";

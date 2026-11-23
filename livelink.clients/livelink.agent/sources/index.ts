@@ -20,6 +20,7 @@ export * from "@livelink.base/scene/EntityEvents";
 export * from "@livelink.base/scene/SceneEvents";
 export * from "@livelink.base/scene/ScriptEvents";
 export * from "@livelink.base/inputs/GamepadInputRelay";
+export * from "@livelink.base/rendering/camera/CameraProjection";
 export * from "@livelink.base/rendering/surfaces/Rect";
 export * from "@livelink.base/rendering/streaming/FrameViewport";
 export * from "@livelink.base/audio/AudioPacket";
