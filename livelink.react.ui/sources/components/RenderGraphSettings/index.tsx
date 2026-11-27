@@ -1,6 +1,6 @@
 //------------------------------------------------------------------------------
 import React, { CSSProperties, useEffect, useState } from "react";
-import { Entity, RenderGraphDataObject } from "@3dverse/livelink";
+import { Entity, Livelink, RenderGraphDataObject } from "@3dverse/livelink";
 import { FaArrowRotateLeft, FaFolder } from "react-icons/fa6";
 
 //------------------------------------------------------------------------------
@@ -65,10 +65,10 @@ export const RenderGraphSettings = ({
                 return null;
             }
             // Get render graph description
-            const response = await fetch(
-                `https://${API_HOSTNAME}/app/v1/assets/render_graphs/${renderGraphRef}/description`,
-                { headers: { user_token: userToken } },
-            );
+            // From the API Livelink is set to, the one its user token is valid on.
+            const response = await fetch(`${Livelink._api_url}/assets/render_graphs/${renderGraphRef}/description`, {
+                headers: { user_token: userToken },
+            });
             if (!response.ok) {
                 console.error("No render graph description");
                 return null;
