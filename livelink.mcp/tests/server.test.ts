@@ -540,6 +540,17 @@ describe("the client's frame", () => {
         });
     });
 
+    it("captures PNG images when the join asks for them", async () => {
+        const livelink = new FakeLivelink(new FakeScene());
+        const { call, callJson } = await makeHarness({ livelink });
+        await callJson("start_session", { scene_id: SCENE_ID, image_format: "png" });
+
+        const result = await call("capture_image", { session_id: SESSION_ID });
+
+        expect(livelink.calls).toContain("configureRemoteServer:png");
+        expect(result.content[0]).toMatchObject({ type: "image", mimeType: "image/png" });
+    });
+
     it("captures anyway when the assets do not finish loading, and says so", async () => {
         const scene = new FakeScene();
         scene.assets_loaded = new Promise(() => {});

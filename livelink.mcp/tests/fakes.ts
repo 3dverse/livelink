@@ -167,15 +167,18 @@ export class FakeLivelink {
         return [Math.ceil(width / 8) * 8, Math.ceil(height / 8) * 8];
     });
 
-    configureRemoteServer = vi.fn(async ({ codec }: { codec: string }) => {
+    codec: "jpeg" | "png" = "jpeg";
+
+    configureRemoteServer = vi.fn(async ({ codec }: { codec: "jpeg" | "png" }) => {
         this.calls.push(`configureRemoteServer:${codec}`);
+        this.codec = codec;
         return { codec };
     });
 
     setEncodedFrameConsumer = vi.fn(
         async ({ encoded_frame_consumer }: { encoded_frame_consumer: ImageFrameConsumer }): Promise<void> => {
             this.calls.push("setEncodedFrameConsumer");
-            this.consumer = await encoded_frame_consumer.configure({ codec: "jpeg", frame_dimensions: [64, 64] });
+            this.consumer = await encoded_frame_consumer.configure({ codec: this.codec, frame_dimensions: [64, 64] });
         },
     );
 

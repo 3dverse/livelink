@@ -5,6 +5,7 @@ import {
     type CapturedFrame,
     type ComponentsManifest,
     type Entity,
+    type ImageCodec,
     type Livelink,
     type Vec2,
     type Vec2u16,
@@ -17,11 +18,22 @@ import {
 const DEFAULT_RENDER_GRAPH = "398ee642-030a-45e7-95df-7147f6c43392";
 
 /**
- * What a client is given to render its frame: the frame's size, and its camera's components.
+ * The format of the images unless another is asked: JPEG, small.
+ */
+const DEFAULT_IMAGE_FORMAT: ImageCodec = "jpeg";
+
+/**
+ * What a client is given to render its frame: the frame's size, the format of its images, and its
+ * camera's components.
  */
 export type FrameRequest = {
     width: number;
     height: number;
+
+    /**
+     * The format the images are encoded in: JPEG, small, unless PNG, lossless, is asked.
+     */
+    image_format?: ImageCodec;
 
     /**
      * Components of the camera, each field over its default: the default render graph, a
@@ -33,7 +45,7 @@ export type FrameRequest = {
 
 /**
  * The frame a client of the server renders: one camera of its own over the whole frame, rendered
- * as a JPEG image on each capture.
+ * as an image, JPEG or PNG, on each capture.
  *
  * A client is set up with its frame before anything else, and is not used without it.
  */
@@ -87,7 +99,7 @@ export class ClientFrame {
         // all, so that no padding shows in the images.
         const size: Vec2 = [request.width, request.height];
         const [width, height] = livelink.setFrameLayout({ viewports: [], size });
-        await livelink.configureRemoteServer({ codec: "jpeg" });
+        await livelink.configureRemoteServer({ codec: request.image_format ?? DEFAULT_IMAGE_FORMAT });
         const consumer = new ImageFrameConsumer({ livelink });
         await livelink.setEncodedFrameConsumer({ encoded_frame_consumer: consumer });
         livelink.startStreaming();

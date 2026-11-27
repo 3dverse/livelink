@@ -4,7 +4,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 //------------------------------------------------------------------------------
-import type { ComponentsManifest, Entity, ScriptDataObject } from "@3dverse/livelink-agent";
+import type { ComponentsManifest, Entity, ImageCodec, ScriptDataObject } from "@3dverse/livelink-agent";
 
 //------------------------------------------------------------------------------
 import { assertComponentNames, describeEntity, describeTrees, toJson } from "./entities";
@@ -50,6 +50,13 @@ const entity_reference = z.object({ entity_id, linkage });
 const frame = {
     width: z.number().int().min(64).max(1920).default(1280).describe("The width of the captured images, in pixels."),
     height: z.number().int().min(64).max(1920).default(720).describe("The height of the captured images, in pixels."),
+    image_format: z
+        .enum(["jpeg", "png"])
+        .default("jpeg")
+        .describe(
+            "The format of the captured images: jpeg, small, or png, lossless, to inspect fine detail such as " +
+                "texels, thin lines or colour fringes.",
+        ),
     camera: z
         .record(z.string(), z.union([z.record(z.string(), z.unknown()), z.literal("default")]))
         .optional()
@@ -105,8 +112,8 @@ export function createServer({ sessions, version }: { sessions: SessionRegistry;
             inputSchema: { session_id: uuid.describe("The id of the session to join."), ...frame },
             annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
         },
-        async ({ session_id, width, height, camera }) =>
-            result(await sessions.join({ session_id, frame: frameRequest({ width, height, camera }) })),
+        async ({ session_id, width, height, image_format, camera }) =>
+            result(await sessions.join({ session_id, frame: frameRequest({ width, height, image_format, camera }) })),
     );
 
     server.registerTool(
@@ -124,8 +131,14 @@ export function createServer({ sessions, version }: { sessions: SessionRegistry;
             },
             annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
         },
-        async ({ scene_id, is_transient, width, height, camera }) =>
-            result(await sessions.start({ scene_id, is_transient, frame: frameRequest({ width, height, camera }) })),
+        async ({ scene_id, is_transient, width, height, image_format, camera }) =>
+            result(
+                await sessions.start({
+                    scene_id,
+                    is_transient,
+                    frame: frameRequest({ width, height, image_format, camera }),
+                }),
+            ),
     );
 
     server.registerTool(
@@ -416,7 +429,8 @@ export function createServer({ sessions, version }: { sessions: SessionRegistry;
         {
             title: "Capture an image",
             description:
-                "Capture what the client's camera of a joined session sees, as a JPEG image. Waits for the scene's " +
+                "Capture what the client's camera of a joined session sees, as an image in the format the join " +
+                "asked, JPEG by default. Waits for the scene's " +
                 "assets to load first, within the deadline, and says whether they had. Answers the image, then the " +
                 "frame's number and the camera's pose.",
             inputSchema: { session_id },
@@ -427,7 +441,11 @@ export function createServer({ sessions, version }: { sessions: SessionRegistry;
             const { position, orientation } = camera_entity.global_transform;
             return {
                 content: [
-                    { type: "image", data: Buffer.from(frame.image).toString("base64"), mimeType: "image/jpeg" },
+                    {
+                        type: "image",
+                        data: Buffer.from(frame.image).toString("base64"),
+                        mimeType: `image/${frame.codec}`,
+                    },
                     {
                         type: "text",
                         text: toJson({
@@ -512,17 +530,19 @@ function assertStillACamera({ entity, components }: { entity: Entity; components
 function frameRequest({
     width,
     height,
+    image_format,
     camera,
 }: {
     width: number;
     height: number;
+    image_format?: ImageCodec;
     camera?: Record<string, Record<string, unknown> | "default">;
 }): FrameRequest {
     if (camera === undefined) {
-        return { width, height };
+        return { width, height, image_format };
     }
     assertComponentNames(Object.keys(camera));
-    return { width, height, camera: withDefaults(camera) };
+    return { width, height, image_format, camera: withDefaults(camera) };
 }
 
 /**

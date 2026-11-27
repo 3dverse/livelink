@@ -38,7 +38,7 @@ It loads the 3dverse core's runtime from the 3dverse CDN when it starts, so it n
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | `list_sessions`                                  | The running sessions of a scene.                                                         |
 | `join_session`, `start_session`, `leave_session` | Join a running session, start one (transient by default), leave one.                     |
-| `capture_image`                                  | A JPEG image of what the client's camera sees.                                           |
+| `capture_image`                                  | An image of what the client's camera sees, JPEG or PNG as the join asked.                |
 | `pick_entity`                                    | The entity at a pixel of the images, with the point hit and its normal.                  |
 | `get_scene`                                      | The entity tree, from the roots or under an entity, to a depth and a number of entities. |
 | `find_entities`                                  | Entities by name, or by the components they have and have not.                           |
@@ -50,14 +50,14 @@ It loads the 3dverse core's runtime from the 3dverse CDN when it starts, so it n
 
 The `livelink://component-types` resource gives every component's fields and types, from the installed `@3dverse/livelink.core`.
 
-Joining or starting a session sets up the client's frame before answering: the images' size (`width` and `height`, 1280x720 by default) and a camera entity of its own, whose id the join answers. The camera renders with the default render graph through a perspective lens, from the scene's default camera transform, unless the join gives it other components (`camera`). The agent moves it with `update_entity`, like any entity, and `capture_image` renders what it sees. `pick_entity` tells which entity shows at a pixel of the images: the renderer casts a ray through the pixel from the camera's current pose, so the camera must not have moved since the image. The camera is transient, and deleted when the client leaves.
+Joining or starting a session sets up the client's frame before answering: the images' size (`width` and `height`, 1280x720 by default), their format (`image_format`: `jpeg` by default, or `png`, lossless, to inspect fine detail) and a camera entity of its own, whose id the join answers. The camera renders with the default render graph through a perspective lens, from the scene's default camera transform, unless the join gives it other components (`camera`). The agent moves it with `update_entity`, like any entity, and `capture_image` renders what it sees. `pick_entity` tells which entity shows at a pixel of the images: the renderer casts a ray through the pixel from the camera's current pose, so the camera must not have moved since the image. The camera is transient, and deleted when the client leaves.
 
 Updates and deletions of existing entities are saved to the scene when the session is not transient and the token has write access to the scene. They are saved by the update loop's broadcast, once per second: leaving a session waits for it. Entities created through Livelink are transient: they are never saved to the scene.
 
 ## Behaviour around the core
 
 - **Deadlines.** The core never rejects a connection that fails nor a request left open by a disconnection: every call into a session runs against a deadline. A join that connects after its deadline is disconnected.
-- **The client renders on request.** It joins as a rendering client configured with the JPEG codec, so the renderer only renders the frames captured. A client whose frame cannot be set up is disconnected, and the join fails.
+- **The client renders on request.** It joins as a rendering client configured with an image codec, JPEG or PNG, so the renderer only renders the frames captured. A client whose frame cannot be set up is disconnected, and the join fails.
 - **Captures run one at a time per session**, after the scene's assets finish loading or the deadline passes; the image says which. The changes made before a capture reach the renderer before its frame is requested, so a moved camera shows in it; a change that loads assets may only show in a later capture.
 - **Creations and deletions run one at a time per session.** The core answers creations in order, so one that never gets its answer would hand every later creation its predecessor's entity: a creation or deletion missing its deadline leaves the session, to be joined again.
 - **Standard output** carries the protocol, so every console output goes to standard error, and an unhandled rejection is logged rather than ending the process.
