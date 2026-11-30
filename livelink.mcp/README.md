@@ -57,7 +57,7 @@ Updates and deletions of existing entities are saved to the scene when the sessi
 ## Behaviour around the core
 
 - **Deadlines.** The core never rejects a connection that fails nor a request left open by a disconnection: every call into a session runs against a deadline. A join that connects after its deadline is disconnected.
-- **The client renders on request.** It joins as a rendering client configured with an image codec, JPEG or PNG, so the renderer only renders the frames captured. A client whose frame cannot be set up is disconnected, and the join fails.
+- **The client renders on request.** It joins as a rendering client configured with the image codec, so the renderer only renders the frames captured, each in the format the join asked. A client whose frame cannot be set up is disconnected, and the join fails.
 - **Captures run one at a time per session**, after the scene's assets finish loading or the deadline passes; the image says which. The changes made before a capture reach the renderer before its frame is requested, so a moved camera shows in it; a change that loads assets may only show in a later capture.
 - **Creations and deletions run one at a time per session.** The core answers creations in order, so one that never gets its answer would hand every later creation its predecessor's entity: a creation or deletion missing its deadline leaves the session, to be joined again.
 - **Standard output** carries the protocol, so every console output goes to standard error, and an unhandled rejection is logged rather than ending the process.

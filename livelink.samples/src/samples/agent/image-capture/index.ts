@@ -22,9 +22,9 @@ const VIEWS = 4;
 // How long to wait for the scene's assets before capturing anyway.
 const ASSETS_TIMEOUT_MS = 60_000;
 
-// An image client is a rendering client configured with an image codec, "jpeg" or "png": the
-// renderer then renders only the frames it asks for, each a complete image. It costs nothing
-// between captures.
+// An image client is a rendering client configured with the "image" codec: the renderer then
+// renders only the frames it asks for, each a complete image, a JPEG unless the capture names
+// another format. It costs nothing between captures.
 const livelink = await Livelink.start({
     scene_id: SCENE_ID,
     token: TOKEN!,
@@ -37,7 +37,7 @@ try {
     // The renderer serves a client nothing, entity creation included, until it is configured, and
     // configuring needs the frame's size: size the frame first, with no viewport yet.
     livelink.setFrameLayout({ viewports: [], size: [WIDTH, HEIGHT] });
-    await livelink.configureRemoteServer({ codec: "jpeg" });
+    await livelink.configureRemoteServer({ codec: "image" });
 
     const consumer = new ImageFrameConsumer({ livelink });
     await livelink.setEncodedFrameConsumer({ encoded_frame_consumer: consumer });

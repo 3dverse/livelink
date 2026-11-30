@@ -5,38 +5,57 @@ import type { Enums, Vec2i } from "@3dverse/livelink.core";
 import type { CapturedFrame } from "./CapturedFrame";
 import type { EncodedFrame } from "./EncodedFrame";
 import { EncodedFrameConsumer } from "./EncodedFrameConsumer";
-import { isImageCodec, type ImageCodec } from "./ImageCodec";
+import { isImageCodec } from "./ImageCodec";
+import type { FrameCapture } from "./ImageFormat";
+
+/**
+ * What a consumer requests its frames from: {@link LivelinkBase.requestFrame}.
+ */
+type FrameRequester = { requestFrame(frame_capture: FrameCapture): Promise<void> };
 
 /**
  * A capture waiting for its frame.
  */
 type PendingCapture = {
+    frame_capture: FrameCapture;
     resolve: (frame: CapturedFrame) => void;
     reject: (error: Error) => void;
     timeout: ReturnType<typeof setTimeout>;
 };
 
 /**
- * The encoded frame consumer of a client configured with an image codec, `"jpeg"` or `"png"`.
+ * The request sent, and the captures its frame answers.
+ */
+type FrameRequest = {
+    frame_capture: FrameCapture;
+    captures: Set<PendingCapture>;
+};
+
+/**
+ * The encoded frame consumer of a client configured with the `"image"` codec.
  *
  * ```typescript
  * // The renderer serves a client nothing, entity creation included, until it is configured.
  * livelink.setFrameLayout({ viewports: [], size: [1280, 720] });
- * await livelink.configureRemoteServer({ codec: "jpeg" });
+ * await livelink.configureRemoteServer({ codec: "image" });
  * const consumer = new ImageFrameConsumer({ livelink });
  * await livelink.setEncodedFrameConsumer({ encoded_frame_consumer: consumer });
  * livelink.startStreaming();
  * const camera_entity = await livelink.scene.newEntity({ ... }); // camera and lens components
  * livelink.setFrameLayout({ viewports: [{ camera_entity, rect: new Rect({ width: 1280, height: 720 }) }] });
  * await livelink.scene.waitForAssetsLoaded();
- * const { image } = await consumer.capture();
+ * const { image } = await consumer.capture({ image_format: "png" });
  * ```
  *
  * The renderer renders what it has: wait for the assets to load first (see
  * {@link SceneBase.waitForAssetsLoaded}), or the frame misses the shaders, meshes or textures
- * still loading. A frame answers every capture waiting for it, so captures requested close
- * together may resolve with the same image. After a capture timed out, the next frame may be its
- * late one: a capture waiting then requests another frame, rendered after its own request.
+ * still loading.
+ *
+ * Frames do not tell which request they answer, and the renderer merges the requests it has not
+ * answered yet: the consumer sends a request only once the previous one is answered. A request
+ * answers every capture waiting for the same format and filter when it is sent; the others wait
+ * for the next ones. After a capture timed out, the next frame may be its late one: it is dropped,
+ * and the request waiting sent again.
  *
  * @category Streaming
  */
@@ -44,21 +63,25 @@ export class ImageFrameConsumer extends EncodedFrameConsumer {
     /**
      * The Livelink instance the frames are requested from.
      */
-    readonly #livelink: { requestFrame(): Promise<void> };
+    readonly #livelink: FrameRequester;
 
     /**
-     * The codec of the images, null until configured.
+     * Whether the consumer is configured.
      */
-    #codec: ImageCodec | null = null;
+    #is_configured = false;
 
     /**
-     * The captures waiting for their frame.
+     * The captures waiting for their request to be sent, oldest first.
      */
-    readonly #pending = new Set<PendingCapture>();
+    readonly #queued = new Set<PendingCapture>();
 
     /**
-     * Whether the next frame may answer a capture that timed out. Frames do not tell which request
-     * they answer, and the renderer merges the requests it has not answered yet.
+     * The request sent, waiting for its frame.
+     */
+    #sent: FrameRequest | null = null;
+
+    /**
+     * Whether the next frame may answer a request whose captures all timed out.
      */
     #may_be_late = false;
 
@@ -66,7 +89,7 @@ export class ImageFrameConsumer extends EncodedFrameConsumer {
      * @param params
      * @param params.livelink - The Livelink instance to request the frames from.
      */
-    constructor({ livelink }: { livelink: { requestFrame(): Promise<void> } }) {
+    constructor({ livelink }: { livelink: FrameRequester }) {
         super();
         this.#livelink = livelink;
     }
@@ -76,10 +99,10 @@ export class ImageFrameConsumer extends EncodedFrameConsumer {
      */
     async configure({ codec }: { codec: Enums.CodecType; frame_dimensions: Vec2i }): Promise<ImageFrameConsumer> {
         if (!isImageCodec(codec)) {
-            throw new Error(`An image frame consumer needs an image codec, "jpeg" or "png", not ${codec}.`);
+            throw new Error(`An image frame consumer needs the "image" codec, not ${codec}.`);
         }
 
-        this.#codec = codec;
+        this.#is_configured = true;
         return this;
     }
 
@@ -92,26 +115,30 @@ export class ImageFrameConsumer extends EncodedFrameConsumer {
      * Rejects the captures waiting for their frame.
      */
     release(): void {
-        for (const pending of this.#pending) {
+        const captures = [...this.#queued, ...(this.#sent ? this.#sent.captures : [])];
+        this.#queued.clear();
+        this.#sent = null;
+        for (const pending of captures) {
             clearTimeout(pending.timeout);
             pending.reject(new Error("Released before the frame was captured."));
         }
-        this.#pending.clear();
     }
 
     /**
-     * Resolves every capture waiting with the frame. A frame nobody waits for is ignored.
+     * Resolves the captures of the request sent with the frame, then sends the next request. A
+     * frame nobody waits for is ignored.
      */
     consumeEncodedFrame({ encoded_frame }: { encoded_frame: EncodedFrame }): void {
         const may_be_late = this.#may_be_late;
         this.#may_be_late = false;
 
-        if (this.#pending.size === 0) {
+        const sent = this.#sent;
+        if (sent === null) {
             return;
         }
 
         if (may_be_late) {
-            this.#requestFrame();
+            this.#send(sent);
             return;
         }
 
@@ -120,64 +147,112 @@ export class ImageFrameConsumer extends EncodedFrameConsumer {
 
         // The frame is a view into the message: copied, so the image outlives it.
         const image = new Uint8Array(video_stream.buffer, video_stream.byteOffset, video_stream.byteLength).slice();
-        const frame: CapturedFrame = { image, codec: this.#codec!, meta_data };
+        const frame: CapturedFrame = { image, image_format: sent.frame_capture.image_format, meta_data };
 
-        for (const pending of this.#pending) {
+        this.#sent = null;
+        for (const pending of sent.captures) {
             clearTimeout(pending.timeout);
             pending.resolve(frame);
         }
-        this.#pending.clear();
+
+        this.#sendNext();
     }
 
     /**
      * Render a frame and receive it as an image.
      *
      * @param params
+     * @param params.image_format The format of the image. `"jpeg"` by default.
+     * @param params.composite_filter How the viewports' render targets are resampled into the
+     * image when their sizes differ. `"linear"` by default; `"nearest"` keeps their values exact.
      * @param params.timeout_ms How long to wait for the frame. 30 seconds by default.
      *
      * @rejects If the consumer is not configured, if the frame cannot be requested, if it does not
      * arrive in time, or if the consumer is released first (as on disconnecting).
      */
-    async capture({ timeout_ms = 30_000 }: { timeout_ms?: number } = {}): Promise<CapturedFrame> {
-        if (this.#codec === null) {
+    async capture({
+        image_format = "jpeg",
+        composite_filter = "linear",
+        timeout_ms = 30_000,
+    }: Partial<FrameCapture> & { timeout_ms?: number } = {}): Promise<CapturedFrame> {
+        if (!this.#is_configured) {
             throw new Error("The consumer is not configured: set it with setEncodedFrameConsumer first.");
         }
 
-        let pending!: PendingCapture;
-        const frame = new Promise<CapturedFrame>((resolve, reject) => {
-            pending = {
+        return new Promise<CapturedFrame>((resolve, reject) => {
+            const pending: PendingCapture = {
+                frame_capture: { image_format, composite_filter },
                 resolve,
                 reject,
                 timeout: setTimeout(() => {
-                    this.#pending.delete(pending);
-                    this.#may_be_late = true;
+                    this.#forget(pending);
                     reject(new Error(`No frame was captured within ${timeout_ms / 1000}s.`));
                 }, timeout_ms),
             };
+
+            this.#queued.add(pending);
+            this.#sendNext();
         });
-
-        this.#pending.add(pending);
-        try {
-            await this.#livelink.requestFrame();
-        } catch (error) {
-            clearTimeout(pending.timeout);
-            this.#pending.delete(pending);
-            throw error;
-        }
-
-        return await frame;
     }
 
     /**
-     * Request a frame for the captures waiting, rejecting them if it cannot be requested.
+     * Send the request of the oldest capture queued, for every capture queued with the same format
+     * and filter, unless a request waits for its frame.
      */
-    #requestFrame(): void {
-        this.#livelink.requestFrame().catch((error: unknown) => {
-            for (const pending of this.#pending) {
+    #sendNext(): void {
+        const [oldest] = this.#queued;
+        if (this.#sent !== null || oldest === undefined) {
+            return;
+        }
+
+        const { frame_capture } = oldest;
+        const captures = new Set<PendingCapture>();
+        for (const pending of this.#queued) {
+            if (
+                pending.frame_capture.image_format === frame_capture.image_format &&
+                pending.frame_capture.composite_filter === frame_capture.composite_filter
+            ) {
+                this.#queued.delete(pending);
+                captures.add(pending);
+            }
+        }
+
+        this.#sent = { frame_capture, captures };
+        this.#send(this.#sent);
+    }
+
+    /**
+     * Send a request, rejecting its captures if it cannot be sent.
+     */
+    #send(request: FrameRequest): void {
+        this.#livelink.requestFrame(request.frame_capture).catch((error: unknown) => {
+            if (this.#sent !== request) {
+                return;
+            }
+
+            this.#sent = null;
+            for (const pending of request.captures) {
                 clearTimeout(pending.timeout);
                 pending.reject(error as Error);
             }
-            this.#pending.clear();
+            this.#sendNext();
         });
+    }
+
+    /**
+     * Forget a capture that timed out. A request whose captures all timed out no longer waits for
+     * its frame, which may still arrive: the next request is sent, and the next frame dropped.
+     */
+    #forget(pending: PendingCapture): void {
+        this.#queued.delete(pending);
+
+        const sent = this.#sent;
+        if (sent === null || !sent.captures.delete(pending) || sent.captures.size > 0) {
+            return;
+        }
+
+        this.#sent = null;
+        this.#may_be_late = true;
+        this.#sendNext();
     }
 }

@@ -29,6 +29,7 @@ export * from "@livelink.base/rendering/streaming/FrameMetaData";
 export * from "@livelink.base/rendering/streaming/EncodedFrame";
 export * from "@livelink.base/rendering/streaming/EncodedFrameConsumer";
 export * from "@livelink.base/rendering/streaming/ImageCodec";
+export * from "@livelink.base/rendering/streaming/ImageFormat";
 export * from "@livelink.base/rendering/streaming/CapturedFrame";
 export * from "@livelink.base/rendering/streaming/ImageFrameConsumer";
 export { EntityComponents } from "@livelink.base/_prebuild/EntityComponents";

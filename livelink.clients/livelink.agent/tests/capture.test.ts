@@ -115,7 +115,7 @@ describe("an agent capturing images", () => {
         const livelink = await Livelink.join({ session: makeSession() });
 
         expect(registeredAsHeadless()).toBe(true);
-        await expect(livelink.configureRemoteServer({ codec: "jpeg" })).rejects.toThrow(
+        await expect(livelink.configureRemoteServer({ codec: "image" })).rejects.toThrow(
             "A headless client renders nothing",
         );
 
@@ -129,14 +129,14 @@ describe("an agent capturing images", () => {
         livelink.setFrameLayout({
             viewports: [{ camera_entity: makeCamera(livelink), rect: new Rect({ width: 1280, height: 720 }) }],
         });
-        await livelink.configureRemoteServer({ codec: "jpeg" });
+        await livelink.configureRemoteServer({ codec: "image" });
         const consumer = new ImageFrameConsumer({ livelink });
         await livelink.setEncodedFrameConsumer({ encoded_frame_consumer: consumer });
         livelink.startStreaming();
 
         expect(FakeCore.instance.configureClient.mock.calls[0][0].client_config).toMatchObject({
             remote_canvas_size: [1280, 720],
-            encoder_config: { codec: "jpeg", lossy: true },
+            encoder_config: { codec: "image" },
         });
         expect(FakeCore.instance.setViewports).toHaveBeenCalledWith({
             viewport_configs: [expect.objectContaining({ camera_rtid: 42n, width: 1, height: 1 })],
@@ -150,11 +150,14 @@ describe("an agent capturing images", () => {
         // The frame is requested once the pending changes are sent: a tick later.
         const capture = consumer.capture();
         await vi.waitFor(() => expect(FakeCore.instance.captureFrame).toHaveBeenCalledTimes(1));
+        expect(FakeCore.instance.captureFrame).toHaveBeenCalledWith({
+            frame_capture: { image_format: "jpeg", composite_filter: "linear" },
+        });
         FakeCore.instance.deliverFrame({ bytes: [0xff, 0xd8] });
 
-        const { image, codec } = await capture;
+        const { image, image_format } = await capture;
         expect([...image]).toEqual([0xff, 0xd8]);
-        expect(codec).toBe("jpeg");
+        expect(image_format).toBe("jpeg");
 
         await livelink.disconnect();
     });
@@ -173,7 +176,7 @@ describe("an agent capturing images", () => {
         });
         await expect(
             livelink.setEncodedFrameConsumer({ encoded_frame_consumer: new ImageFrameConsumer({ livelink }) }),
-        ).rejects.toThrow("needs an image codec");
+        ).rejects.toThrow('needs the "image" codec');
 
         await livelink.disconnect();
     });

@@ -29,7 +29,7 @@ import { installGatewaySocketGuard } from "./nodeSocketGuard";
  * const livelink = await Livelink.join({ session, is_headless: false });
  * // The renderer serves a client nothing, entity creation included, until it is configured.
  * livelink.setFrameLayout({ viewports: [], size: [1280, 720] });
- * await livelink.configureRemoteServer({ codec: "jpeg" });
+ * await livelink.configureRemoteServer({ codec: "image" });
  * const consumer = new ImageFrameConsumer({ livelink });
  * await livelink.setEncodedFrameConsumer({ encoded_frame_consumer: consumer });
  * livelink.startStreaming();

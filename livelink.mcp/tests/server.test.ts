@@ -441,7 +441,7 @@ describe("the client's frame", () => {
 
         expect(livelink.calls).toEqual([
             "setFrameLayout",
-            "configureRemoteServer:jpeg",
+            "configureRemoteServer:image",
             "setEncodedFrameConsumer",
             "startStreaming",
             "setFrameLayout",
@@ -547,7 +547,8 @@ describe("the client's frame", () => {
 
         const result = await call("capture_image", { session_id: SESSION_ID });
 
-        expect(livelink.calls).toContain("configureRemoteServer:png");
+        expect(livelink.calls).toContain("configureRemoteServer:image");
+        expect(livelink.requestFrame).toHaveBeenCalledWith(expect.objectContaining({ image_format: "png" }));
         expect(result.content[0]).toMatchObject({ type: "image", mimeType: "image/png" });
     });
 

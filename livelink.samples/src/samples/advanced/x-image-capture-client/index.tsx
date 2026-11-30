@@ -107,7 +107,7 @@ function SessionSniffer({
 
 //------------------------------------------------------------------------------
 /**
- * The image client: a second client of the same session, configured with the "jpeg" codec, so the
+ * The image client: a second client of the same session, configured with the "image" codec, so the
  * renderer only renders the frames it asks for, each a complete image.
  */
 type CaptureClient = {
@@ -143,7 +143,7 @@ async function startCaptureClient({
             viewports: [],
             size: [CAPTURE_WIDTH, CAPTURE_HEIGHT],
         });
-        await livelink.configureRemoteServer({ codec: "jpeg" });
+        await livelink.configureRemoteServer({ codec: "image" });
 
         const consumer = new ImageFrameConsumer({ livelink });
         await livelink.setEncodedFrameConsumer({

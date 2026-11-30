@@ -1,6 +1,6 @@
 //------------------------------------------------------------------------------
 import type { FrameMetaData } from "./FrameMetaData";
-import type { ImageCodec } from "./ImageCodec";
+import type { ImageFormat } from "./ImageFormat";
 
 /**
  * A frame captured as an image by an {@link ImageFrameConsumer}.
@@ -9,14 +9,14 @@ import type { ImageCodec } from "./ImageCodec";
  */
 export type CapturedFrame = {
     /**
-     * The encoded image, a complete JPEG or PNG file.
+     * The encoded image, a complete JPEG, PNG or OpenEXR file.
      */
     image: Uint8Array;
 
     /**
-     * The codec the image is encoded with.
+     * The format the image is encoded in.
      */
-    codec: ImageCodec;
+    image_format: ImageFormat;
 
     /**
      * The meta data of the frame: its timestamp and counter, and the pose of its cameras.

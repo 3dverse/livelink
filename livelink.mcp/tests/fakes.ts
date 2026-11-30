@@ -167,9 +167,9 @@ export class FakeLivelink {
         return [Math.ceil(width / 8) * 8, Math.ceil(height / 8) * 8];
     });
 
-    codec: "jpeg" | "png" = "jpeg";
+    codec: "image" = "image";
 
-    configureRemoteServer = vi.fn(async ({ codec }: { codec: "jpeg" | "png" }) => {
+    configureRemoteServer = vi.fn(async ({ codec }: { codec: "image" }) => {
         this.calls.push(`configureRemoteServer:${codec}`);
         this.codec = codec;
         return { codec };
@@ -186,15 +186,17 @@ export class FakeLivelink {
         this.calls.push("startStreaming");
     });
 
-    requestFrame = vi.fn((): void => {
+    // The frame starts with the first bytes of its format.
+    requestFrame = vi.fn(async ({ image_format }: { image_format: string }): Promise<void> => {
         if (!this.answers_frames) {
             return;
         }
         const frame_counter = ++this.frame_counter;
+        const signature = image_format === "png" ? [0x89, 0x50, 0x4e, 0x47] : [0xff, 0xd8];
         queueMicrotask(() =>
             this.consumer!.consumeEncodedFrame({
                 encoded_frame: {
-                    video_stream: new DataView(new Uint8Array([0xff, 0xd8, frame_counter]).buffer),
+                    video_stream: new DataView(new Uint8Array([...signature, frame_counter]).buffer),
                     meta_data: {
                         renderer_timestamp: 0,
                         frame_counter,

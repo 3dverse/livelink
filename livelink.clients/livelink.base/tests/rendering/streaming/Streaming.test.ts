@@ -28,6 +28,7 @@ class FakeCore extends EventTarget {
     client_configs: Array<Commands.ClientConfig> = [];
     resizes: Array<Vec2i> = [];
     viewport_configs: Array<Array<Commands.ViewportConfig>> = [];
+    frame_captures: Array<Commands.FrameCapture> = [];
     calls: Array<string> = [];
 
     constructor() {
@@ -59,8 +60,9 @@ class FakeCore extends EventTarget {
         this.calls.push("suspend");
     }
 
-    captureFrame(): void {
+    captureFrame({ frame_capture }: { frame_capture: Commands.FrameCapture }): void {
         this.calls.push("captureFrame");
+        this.frame_captures.push(frame_capture);
     }
 
     // As the core does, the updates are sent once the editor connection is awaited: a tick later.
@@ -192,19 +194,17 @@ describe("configuring the remote server", () => {
     it("pads an image only to multiples of 8, so a capture keeps the size asked", async () => {
         fullFrame({ width: 1280, height: 720 });
 
-        await livelink.configureRemoteServer({ codec: "jpeg" });
+        await livelink.configureRemoteServer({ codec: "image" });
 
         expect(core.client_configs[0].remote_canvas_size).toEqual([1280, 720]);
     });
 
-    it("encodes images with the image settings, lossy only for JPEG", async () => {
-        await livelink.configureRemoteServer({ codec: "jpeg" });
-        await livelink.configureRemoteServer({ codec: "png" });
+    it("configures the image codec apart from the video ones", async () => {
+        await livelink.configureRemoteServer({ codec: "image" });
         await livelink.configureRemoteServer({ codec: "h264" });
 
         expect(core.client_configs.map(({ encoder_config }) => encoder_config)).toEqual([
-            { codec: "jpeg", profile: "base", frame_rate: 30, lossy: true },
-            { codec: "png", profile: "base", frame_rate: 30, lossy: false },
+            { codec: "image", profile: "base", frame_rate: 30, lossy: true },
             { codec: "h264", profile: "main", frame_rate: 60, lossy: true },
         ]);
     });
@@ -218,7 +218,7 @@ describe("configuring the remote server", () => {
     it("declares the input devices given", async () => {
         const supported_devices = { keyboard: true, mouse: true, gamepad: false, hololens: false, touchscreen: false };
 
-        await livelink.configureRemoteServer({ codec: "jpeg", supported_devices });
+        await livelink.configureRemoteServer({ codec: "image", supported_devices });
 
         expect(core.client_configs[0].supported_devices).toEqual(supported_devices);
     });
@@ -338,10 +338,17 @@ describe("streaming", () => {
         expect(core.calls).toEqual(["suspend", "resume"]);
     });
 
-    it("requests a frame from the renderer", async () => {
+    it("requests a frame from the renderer, a JPEG composed with the linear filter by default", async () => {
         await livelink.requestFrame();
 
         expect(core.calls).toEqual(["captureFrame"]);
+        expect(core.frame_captures).toEqual([{ image_format: "jpeg", composite_filter: "linear" }]);
+    });
+
+    it("requests a frame in the format and with the filter asked", async () => {
+        await livelink.requestFrame({ image_format: "exr_zip", composite_filter: "nearest" });
+
+        expect(core.frame_captures).toEqual([{ image_format: "exr_zip", composite_filter: "nearest" }]);
     });
 
     it("sends the pending entity and scene settings changes before requesting the frame", async () => {

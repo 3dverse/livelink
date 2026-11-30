@@ -19,6 +19,7 @@ import { computeIntervalInMs } from "./rates";
 import type { AudioConsumer } from "./audio/AudioConsumer";
 import type { EncodedFrameConsumer } from "./rendering/streaming/EncodedFrameConsumer";
 import type { FrameViewport } from "./rendering/streaming/FrameViewport";
+import type { FrameCapture } from "./rendering/streaming/ImageFormat";
 import { RemoteStream } from "./rendering/streaming/RemoteStream";
 import type { SceneBase } from "./scene/Scene";
 import type { Entity } from "./scene/Entity";
@@ -466,9 +467,9 @@ export abstract class LivelinkBase<
     /**
      * Configure the remote server with the desired codec, for the current frame layout.
      *
-     * A video codec streams frames continuously. An image codec, `"jpeg"` or `"png"`, renders only
-     * the frames requested (see {@link requestFrame}), each a complete image: the frame is then
-     * padded to multiples of 8 only, so a layout of such a size is captured as is.
+     * A video codec streams frames continuously. The `"image"` codec renders only the frames
+     * requested (see {@link requestFrame}), each a complete image in the format its request names:
+     * the frame is then padded to multiples of 8 only, so a layout of such a size is captured as is.
      *
      * @param params
      * @param params.codec The codec to use for encoding the frames.
@@ -594,18 +595,27 @@ export abstract class LivelinkBase<
     }
 
     /**
-     * Ask the renderer to render a frame and send it. With an image codec, the renderer only
-     * renders the frames requested.
+     * Ask the renderer to render a frame and send it as an image. With the `"image"` codec, the
+     * renderer only renders the frames requested. It merges the requests it has not answered yet
+     * into one frame, as the last one asked.
      *
      * The changes to the entities and the scene settings not sent yet are sent first: the frame is
      * requested once they are, so the renderer receives them before the request. A change that
      * loads assets may still show in a later frame only.
      *
+     * @param params
+     * @param params.image_format The format of the image. `"jpeg"` by default.
+     * @param params.composite_filter How the viewports' render targets are resampled into the
+     * image when their sizes differ. `"linear"` by default; `"nearest"` keeps their values exact.
+     *
      * @returns A promise resolved once the frame is requested.
      */
-    async requestFrame(): Promise<void> {
+    async requestFrame({
+        image_format = "jpeg",
+        composite_filter = "linear",
+    }: Partial<FrameCapture> = {}): Promise<void> {
         await Promise.all([this.#sendEntityUpdates(), this.#sendSceneSettingsUpdates()]);
-        this.#stream.requestFrame();
+        this.#stream.requestFrame({ frame_capture: { image_format, composite_filter } });
     }
 
     /**

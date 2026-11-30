@@ -481,7 +481,7 @@ Updates made through `updateComponent()` are batched and sent to the server auto
 
 ## Streaming and capturing images
 
-An agent joined with `is_headless: false` streams like any client: it sets the frame layout, configures the remote server with a codec, and hands the encoded frames to a consumer, an `EncodedFrameConsumer` of its own (to record or decode video) or the `ImageFrameConsumer`. With the image codecs, `"jpeg"` and `"png"`, the renderer renders only the frames requested, each a complete image:
+An agent joined with `is_headless: false` streams like any client: it sets the frame layout, configures the remote server with a codec, and hands the encoded frames to a consumer, an `EncodedFrameConsumer` of its own (to record or decode video) or the `ImageFrameConsumer`. With the `"image"` codec, the renderer renders only the frames requested, each a complete image in the format its capture names:
 
 ```typescript
 import { ImageFrameConsumer, Livelink, Rect } from "@3dverse/livelink-agent";
@@ -491,7 +491,7 @@ const livelink = await Livelink.join({ session, is_headless: false });
 // The renderer serves a client nothing, entity creation included, until it is configured:
 // size the frame and configure first.
 livelink.setFrameLayout({ viewports: [], size: [1280, 720] });
-await livelink.configureRemoteServer({ codec: "jpeg" });
+await livelink.configureRemoteServer({ codec: "image" });
 const consumer = new ImageFrameConsumer({ livelink });
 await livelink.setEncodedFrameConsumer({ encoded_frame_consumer: consumer });
 livelink.startStreaming();
@@ -508,12 +508,24 @@ const camera_entity = await livelink.scene.newEntity({
 livelink.setFrameLayout({ viewports: [{ camera_entity, rect: new Rect({ width: 1280, height: 720 }) }] });
 
 await livelink.scene.waitForAssetsLoaded();
-const { image, codec, meta_data } = await consumer.capture({ timeout_ms: 30_000 });
+const { image, image_format, meta_data } = await consumer.capture({ image_format: "png", timeout_ms: 30_000 });
 ```
+
+A capture names its format, `"jpeg"` by default, and the filter its viewports are composed with:
+
+| `image_format` | The image |
+| --- | --- |
+| `"jpeg"`, `"png"` | 8 bits per channel, the values clamped to [0, 1], without alpha. |
+| `"exr"` | The frame's four channels as 32 bits floats, untouched: values out of [0, 1], infinities and NaNs included. |
+| `"exr_zip"` | The same under EXR's lossless ZIP compression: a smaller file, longer to encode. |
+
+`composite_filter` says how a viewport's render target is resampled into the image when their sizes differ: `"linear"`, the default, blends its texels, and `"nearest"` keeps their values exact, each one repeated. A viewport showing one render target of its graph (`render_target_index`), captured as `"exr"` with `"nearest"`, thus gives that target's exact values.
+
+The consumer sends one request at a time: a frame does not tell which request it answers, and the renderer merges the requests it has not answered yet. A request answers every capture waiting for the same format and filter when it is sent; the others wait for the next ones, so each capture resolves with an image of the format and filter it asked, rendered after it was requested.
 
 - An image frame is padded to multiples of 8 pixels only: a layout of such a size is captured as is. Video frames are padded to multiples of 32 (64 for H.265).
 - The renderer renders what it has: `waitForAssetsLoaded` waits until it reports no scene, request or payload (shaders, meshes, textures) loading. It has no timeout: race it against your own.
-- A frame answers every capture waiting for it: captures requested close together may resolve with the same image.
+- Captures of the same format and filter requested while a frame is on its way share the next one: they may resolve with the same image.
 - The lighting comes from the camera's render graph settings (`camera.dataJSON`: `gradient`, `atmosphere`, `reflectAtmosphere`, `ambientIntensity`...), not from the scene settings.
 - Disconnecting rejects the pending captures. This needs a renderer supporting image clients.
 

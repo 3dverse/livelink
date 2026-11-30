@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mat4 } from "@3dverse/livelink.core";
 import { ImageFrameConsumer } from "../../../sources/rendering/streaming/ImageFrameConsumer";
+import type { FrameCapture } from "../../../sources/rendering/streaming/ImageFormat";
 import type { FrameMetaData } from "../../../sources/rendering/streaming/FrameMetaData";
 import type { Client } from "../../../sources/session/Client";
 import { createMockScene, makeEntity, type MockScene } from "../../helpers/mock-scene";
@@ -14,14 +15,20 @@ const EMPTY_META_DATA: FrameMetaData = {
 };
 
 let scene: MockScene;
-let requests: number;
+let requested: Array<FrameCapture>;
 let consumer: ImageFrameConsumer;
 
 beforeEach(async () => {
     ({ scene } = createMockScene());
-    requests = 0;
-    consumer = new ImageFrameConsumer({ livelink: { requestFrame: async (): Promise<void> => void requests++ } });
-    await consumer.configure({ codec: "jpeg", frame_dimensions: [64, 64] });
+    requested = [];
+    consumer = new ImageFrameConsumer({
+        livelink: {
+            requestFrame: async (frame_capture: FrameCapture): Promise<void> => {
+                requested.push(frame_capture);
+            },
+        },
+    });
+    await consumer.configure({ codec: "image", frame_dimensions: [64, 64] });
 });
 
 afterEach(() => {
@@ -36,6 +43,10 @@ function deliver({ bytes, meta_data = EMPTY_META_DATA }: { bytes: Array<number>;
     });
 }
 
+async function imageOf(capture: Promise<{ image: Uint8Array }>): Promise<Array<number>> {
+    return [...(await capture).image];
+}
+
 describe("ImageFrameConsumer", () => {
     it("refuses a video codec", async () => {
         await expect(
@@ -43,7 +54,7 @@ describe("ImageFrameConsumer", () => {
                 codec: "h264",
                 frame_dimensions: [64, 64],
             }),
-        ).rejects.toThrow('needs an image codec, "jpeg" or "png", not h264');
+        ).rejects.toThrow('needs the "image" codec, not h264');
     });
 
     it("refuses to capture before being configured", async () => {
@@ -52,27 +63,71 @@ describe("ImageFrameConsumer", () => {
         ).rejects.toThrow("not configured");
     });
 
-    it("requests a frame and resolves with a copy of its bytes", async () => {
-        const capture = consumer.capture();
-        expect(requests).toBe(1);
+    it("requests a frame and resolves with a copy of its bytes, in the format requested", async () => {
+        const capture = consumer.capture({ image_format: "png" });
+        expect(requested).toEqual([{ image_format: "png", composite_filter: "linear" }]);
 
-        deliver({ bytes: [0xff, 0xd8, 0xff] });
+        deliver({ bytes: [1, 2, 3] });
 
-        const { image, codec, meta_data } = await capture;
-        expect([...image]).toEqual([0xff, 0xd8, 0xff]);
+        const { image, image_format, meta_data } = await capture;
+        expect([...image]).toEqual([1, 2, 3]);
         expect(image.buffer.byteLength).toBe(3);
-        expect(codec).toBe("jpeg");
+        expect(image_format).toBe("png");
         expect(meta_data).toBe(EMPTY_META_DATA);
     });
 
-    it("answers every capture waiting with the same frame", async () => {
+    it("requests jpeg images composed linearly by default", async () => {
+        void consumer.capture();
+
+        expect(requested).toEqual([{ image_format: "jpeg", composite_filter: "linear" }]);
+    });
+
+    it("sends a request only once the previous one is answered", async () => {
         const first = consumer.capture();
         const second = consumer.capture();
-        expect(requests).toBe(2);
+        expect(requested).toHaveLength(1);
 
         deliver({ bytes: [1] });
 
-        expect(await first).toBe(await second);
+        expect(await imageOf(first)).toEqual([1]);
+        expect(requested).toHaveLength(2);
+
+        deliver({ bytes: [2] });
+
+        expect(await imageOf(second)).toEqual([2]);
+    });
+
+    it("answers the captures queued with the same format and filter with one request", async () => {
+        const first = consumer.capture({ image_format: "exr" });
+        const jpeg = consumer.capture({ image_format: "jpeg" });
+        const png = consumer.capture({ image_format: "png" });
+        const jpeg_again = consumer.capture({ image_format: "jpeg" });
+
+        deliver({ bytes: [1] });
+        await first;
+        expect(requested.slice(1)).toEqual([{ image_format: "jpeg", composite_filter: "linear" }]);
+
+        deliver({ bytes: [2] });
+        expect(await jpeg).toBe(await jpeg_again);
+        expect(requested.slice(2)).toEqual([{ image_format: "png", composite_filter: "linear" }]);
+
+        deliver({ bytes: [3] });
+        expect(await imageOf(png)).toEqual([3]);
+        expect(requested).toHaveLength(3);
+    });
+
+    it("does not answer a capture with a frame composed with another filter", async () => {
+        const nearest = consumer.capture({ composite_filter: "nearest" });
+        const linear = consumer.capture({ composite_filter: "linear" });
+
+        deliver({ bytes: [1] });
+
+        expect(await imageOf(nearest)).toEqual([1]);
+        expect(requested[1]).toEqual({ image_format: "jpeg", composite_filter: "linear" });
+
+        deliver({ bytes: [2] });
+
+        expect(await imageOf(linear)).toEqual([2]);
     });
 
     it("ignores frames nobody waits for", async () => {
@@ -81,7 +136,7 @@ describe("ImageFrameConsumer", () => {
         const capture = consumer.capture();
         deliver({ bytes: [2] });
 
-        expect([...(await capture).image]).toEqual([2]);
+        expect(await imageOf(capture)).toEqual([2]);
     });
 
     it("moves the other clients' cameras to their pose in the captured frame", async () => {
@@ -120,45 +175,87 @@ describe("ImageFrameConsumer", () => {
         deliver({ bytes: [3] });
         const next = consumer.capture();
         deliver({ bytes: [4] });
-        expect([...(await next).image]).toEqual([4]);
+        expect(await imageOf(next)).toEqual([4]);
     });
 
     it("after a timeout, answers the next capture with a frame requested after it", async () => {
-        // Frames carry no request they answer, and the renderer merges the requests it has not
-        // answered yet: the first frame after a timeout may be the late one, and is not trusted.
+        // The first frame after a timeout may be the late one, and is not trusted.
         vi.useFakeTimers();
         const timed_out = expect(consumer.capture({ timeout_ms: 1000 })).rejects.toThrow("within 1s");
         await vi.advanceTimersByTimeAsync(1000);
         await timed_out;
 
         const next = consumer.capture();
-        expect(requests).toBe(2);
+        expect(requested).toHaveLength(2);
 
         deliver({ bytes: [3] });
-        expect(requests).toBe(3);
+        expect(requested).toHaveLength(3);
 
         deliver({ bytes: [4] });
-        expect([...(await next).image]).toEqual([4]);
+        expect(await imageOf(next)).toEqual([4]);
+    });
+
+    it("sends the next request once every capture of the one sent timed out", async () => {
+        vi.useFakeTimers();
+        const timed_out = expect(consumer.capture({ timeout_ms: 1000 })).rejects.toThrow("within 1s");
+        const next = consumer.capture({ image_format: "png", timeout_ms: 5000 });
+        expect(requested).toHaveLength(1);
+
+        await vi.advanceTimersByTimeAsync(1000);
+        await timed_out;
+
+        expect(requested[1]).toEqual({ image_format: "png", composite_filter: "linear" });
+        deliver({ bytes: [3] });
+        deliver({ bytes: [4] });
+        expect(await imageOf(next)).toEqual([4]);
+    });
+
+    it("forgets a queued capture that timed out", async () => {
+        vi.useFakeTimers();
+        const first = consumer.capture({ timeout_ms: 5000 });
+        const timed_out = expect(consumer.capture({ image_format: "png", timeout_ms: 1000 })).rejects.toThrow(
+            "within 1s",
+        );
+        await vi.advanceTimersByTimeAsync(1000);
+        await timed_out;
+
+        deliver({ bytes: [1] });
+
+        expect(await imageOf(first)).toEqual([1]);
+        expect(requested).toHaveLength(1);
     });
 
     it("rejects the captures waiting when released", async () => {
-        const capture = consumer.capture();
+        const sent = consumer.capture();
+        const queued = consumer.capture({ image_format: "png" });
 
         consumer.release();
 
-        await expect(capture).rejects.toThrow("Released before the frame was captured.");
+        await expect(sent).rejects.toThrow("Released before the frame was captured.");
+        await expect(queued).rejects.toThrow("Released before the frame was captured.");
     });
 
-    it("rejects a capture whose frame cannot be requested", async () => {
+    it("rejects the captures of a request that cannot be sent, then sends the next one", async () => {
+        let failures = 1;
         const failing = new ImageFrameConsumer({
             livelink: {
                 requestFrame: async (): Promise<void> => {
-                    throw new Error("not connected");
+                    if (failures-- > 0) {
+                        throw new Error("not connected");
+                    }
                 },
             },
         });
-        await failing.configure({ codec: "png", frame_dimensions: [64, 64] });
+        await failing.configure({ codec: "image", frame_dimensions: [64, 64] });
 
-        await expect(failing.capture()).rejects.toThrow("not connected");
+        const rejected = failing.capture();
+        const next = failing.capture({ image_format: "png" });
+
+        await expect(rejected).rejects.toThrow("not connected");
+        const message = new Uint8Array([5]);
+        failing.consumeEncodedFrame({
+            encoded_frame: { video_stream: new DataView(message.buffer), meta_data: EMPTY_META_DATA },
+        });
+        expect((await next).image_format).toBe("png");
     });
 });

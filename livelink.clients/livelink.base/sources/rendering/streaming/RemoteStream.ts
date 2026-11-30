@@ -175,8 +175,9 @@ export class RemoteStream {
 
         const client_config: Commands.ClientConfig = {
             remote_canvas_size: this.#remote_frame_dimensions,
+            // The encoder of still images reads none of the three settings after the codec.
             encoder_config: isImageCodec(codec)
-                ? { codec, profile: "base", frame_rate: 30, lossy: codec === "jpeg" }
+                ? { codec, profile: "base", frame_rate: 30, lossy: true }
                 : { codec, profile: "main", frame_rate: 60, lossy: true },
             supported_devices,
         };
@@ -225,10 +226,10 @@ export class RemoteStream {
     }
 
     /**
-     * Ask the renderer to render a frame and send it.
+     * Ask the renderer to render a frame and send it, as an image in a format.
      */
-    requestFrame(): void {
-        this.#core.captureFrame();
+    requestFrame({ frame_capture }: { frame_capture: Commands.FrameCapture }): void {
+        this.#core.captureFrame({ frame_capture });
     }
 
     /**

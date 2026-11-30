@@ -4,11 +4,11 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 //------------------------------------------------------------------------------
-import type { ComponentsManifest, Entity, ImageCodec, ScriptDataObject } from "@3dverse/livelink-agent";
+import type { ComponentsManifest, Entity, ScriptDataObject } from "@3dverse/livelink-agent";
 
 //------------------------------------------------------------------------------
 import { assertComponentNames, describeEntity, describeTrees, toJson } from "./entities";
-import type { FrameRequest } from "./ClientFrame";
+import type { FrameRequest, PictureFormat } from "./ClientFrame";
 import type { SessionRegistry } from "./SessionRegistry";
 
 //------------------------------------------------------------------------------
@@ -444,7 +444,7 @@ export function createServer({ sessions, version }: { sessions: SessionRegistry;
                     {
                         type: "image",
                         data: Buffer.from(frame.image).toString("base64"),
-                        mimeType: `image/${frame.codec}`,
+                        mimeType: `image/${frame.image_format}`,
                     },
                     {
                         type: "text",
@@ -535,7 +535,7 @@ function frameRequest({
 }: {
     width: number;
     height: number;
-    image_format?: ImageCodec;
+    image_format?: PictureFormat;
     camera?: Record<string, Record<string, unknown> | "default">;
 }): FrameRequest {
     if (camera === undefined) {

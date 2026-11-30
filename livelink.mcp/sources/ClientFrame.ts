@@ -5,7 +5,7 @@ import {
     type CapturedFrame,
     type ComponentsManifest,
     type Entity,
-    type ImageCodec,
+    type ImageFormat,
     type Livelink,
     type Vec2,
     type Vec2u16,
@@ -18,9 +18,14 @@ import {
 const DEFAULT_RENDER_GRAPH = "398ee642-030a-45e7-95df-7147f6c43392";
 
 /**
+ * The formats an agent can look at: pictures.
+ */
+export type PictureFormat = Extract<ImageFormat, "jpeg" | "png">;
+
+/**
  * The format of the images unless another is asked: JPEG, small.
  */
-const DEFAULT_IMAGE_FORMAT: ImageCodec = "jpeg";
+const DEFAULT_IMAGE_FORMAT: PictureFormat = "jpeg";
 
 /**
  * What a client is given to render its frame: the frame's size, the format of its images, and its
@@ -33,7 +38,7 @@ export type FrameRequest = {
     /**
      * The format the images are encoded in: JPEG, small, unless PNG, lossless, is asked.
      */
-    image_format?: ImageCodec;
+    image_format?: PictureFormat;
 
     /**
      * Components of the camera, each field over its default: the default render graph, a
@@ -66,6 +71,11 @@ export class ClientFrame {
     readonly #consumer: ImageFrameConsumer;
 
     /**
+     * The format the images are captured in.
+     */
+    readonly #image_format: PictureFormat;
+
+    /**
      * The tail of the captures, which run one at a time.
      */
     #queue: Promise<unknown> = Promise.resolve();
@@ -77,14 +87,17 @@ export class ClientFrame {
         camera_entity,
         frame_dimensions,
         consumer,
+        image_format,
     }: {
         camera_entity: Entity;
         frame_dimensions: Vec2u16;
         consumer: ImageFrameConsumer;
+        image_format: PictureFormat;
     }) {
         this.camera_entity = camera_entity;
         this.frame_dimensions = frame_dimensions;
         this.#consumer = consumer;
+        this.#image_format = image_format;
     }
 
     /**
@@ -99,7 +112,7 @@ export class ClientFrame {
         // all, so that no padding shows in the images.
         const size: Vec2 = [request.width, request.height];
         const [width, height] = livelink.setFrameLayout({ viewports: [], size });
-        await livelink.configureRemoteServer({ codec: request.image_format ?? DEFAULT_IMAGE_FORMAT });
+        await livelink.configureRemoteServer({ codec: "image" });
         const consumer = new ImageFrameConsumer({ livelink });
         await livelink.setEncodedFrameConsumer({ encoded_frame_consumer: consumer });
         livelink.startStreaming();
@@ -113,7 +126,8 @@ export class ClientFrame {
             viewports: [{ camera_entity, rect: new Rect({ width, height }) }],
         });
 
-        return new ClientFrame({ camera_entity, frame_dimensions, consumer });
+        const image_format = request.image_format ?? DEFAULT_IMAGE_FORMAT;
+        return new ClientFrame({ camera_entity, frame_dimensions, consumer, image_format });
     }
 
     /**
@@ -122,7 +136,7 @@ export class ClientFrame {
      * @rejects If the frame does not arrive within `timeout_ms`.
      */
     capture({ timeout_ms }: { timeout_ms: number }): Promise<CapturedFrame> {
-        const frame = this.#queue.then(() => this.#consumer.capture({ timeout_ms }));
+        const frame = this.#queue.then(() => this.#consumer.capture({ image_format: this.#image_format, timeout_ms }));
         this.#queue = frame.catch(() => {});
         return frame;
     }

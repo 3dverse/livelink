@@ -68,7 +68,7 @@ npm run agent-sample:image-capture
 ```
 
 It starts a transient session as an *image client*: a rendering client configured with the
-`"jpeg"` codec, for which the renderer renders only the frames asked for. It gives the client a
+`"image"` codec, for which the renderer renders only the frames asked for. It gives the client a
 camera of its own, waits for the scene's assets, then orbits the camera around the scene and
 captures one image per view, written to a new temporary directory whose path it prints. Set
 `SCENE_ID` to capture another scene.

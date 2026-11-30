@@ -56,6 +56,7 @@ export * from "@livelink.base/rendering/streaming/DecodedFrame";
 export * from "@livelink.base/rendering/streaming/DecodedFrameConsumer";
 export * from "@livelink.base/rendering/streaming/FrameDecoder";
 export * from "@livelink.base/rendering/streaming/ImageCodec";
+export * from "@livelink.base/rendering/streaming/ImageFormat";
 export * from "@livelink.base/rendering/streaming/CapturedFrame";
 export * from "@livelink.base/rendering/streaming/ImageFrameConsumer";
 export * from "@livelink.base/rendering/streaming/FrameViewport";
