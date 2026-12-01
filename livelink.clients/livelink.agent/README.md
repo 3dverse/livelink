@@ -527,6 +527,7 @@ The consumer sends one request at a time: a frame does not tell which request it
 - The renderer renders what it has: `waitForAssetsLoaded` waits until it reports no scene, request or payload (shaders, meshes, textures) loading. It has no timeout: race it against your own.
 - Captures of the same format and filter requested while a frame is on its way share the next one: they may resolve with the same image.
 - The lighting comes from the camera's render graph settings (`camera.dataJSON`: `gradient`, `atmosphere`, `reflectAtmosphere`, `ambientIntensity`...), not from the scene settings.
+- A viewport showing a render target of integers or of depth is only captured as an EXR, alone in the frame and at its target's size. The file then holds the target's own channels: `R`, `G`, `B`, `A` of unsigned 32 bits integers, as many as the target has, or a single `Z` of floats for depth. Any other capture of such a target, or of one of several samples, is refused: it rejects with the renderer's reason.
 - Disconnecting rejects the pending captures. This needs a renderer supporting image clients.
 
 ## Restarting an agent

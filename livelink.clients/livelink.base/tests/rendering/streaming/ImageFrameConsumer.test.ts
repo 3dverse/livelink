@@ -76,6 +76,23 @@ describe("ImageFrameConsumer", () => {
         expect(meta_data).toBe(EMPTY_META_DATA);
     });
 
+    it("rejects the captures of a frame the renderer refused, with its reason, then sends the next request", async () => {
+        const refused = consumer.capture({ image_format: "png" });
+        const next = consumer.capture({ image_format: "exr" });
+
+        const reason = [..."A target of depth."].map(character => character.charCodeAt(0));
+        deliver({ bytes: [0xde, 0xad, 0xbe, 0xef, ...reason] });
+
+        await expect(refused).rejects.toThrow("The renderer refused the capture. A target of depth.");
+        expect(requested).toEqual([
+            { image_format: "png", composite_filter: "linear" },
+            { image_format: "exr", composite_filter: "linear" },
+        ]);
+
+        deliver({ bytes: [1, 2, 3] });
+        expect(await imageOf(next)).toEqual([1, 2, 3]);
+    });
+
     it("requests jpeg images composed linearly by default", async () => {
         void consumer.capture();
 

@@ -32,6 +32,22 @@ type FrameRequest = {
 };
 
 /**
+ * What the renderer sends in place of the image of a capture it refuses, followed by why as UTF-8
+ * text. No image starts with these bytes.
+ */
+const REFUSED_CAPTURE_MARKER = [0xde, 0xad, 0xbe, 0xef] as const;
+
+/**
+ * Why the renderer refused a capture, null for an image.
+ */
+function refusalOf(image: Uint8Array): string | null {
+    if (!REFUSED_CAPTURE_MARKER.every((byte, index) => image[index] === byte)) {
+        return null;
+    }
+    return new TextDecoder().decode(image.subarray(REFUSED_CAPTURE_MARKER.length));
+}
+
+/**
  * The encoded frame consumer of a client configured with the `"image"` codec.
  *
  * ```typescript
@@ -148,11 +164,16 @@ export class ImageFrameConsumer extends EncodedFrameConsumer {
         // The frame is a view into the message: copied, so the image outlives it.
         const image = new Uint8Array(video_stream.buffer, video_stream.byteOffset, video_stream.byteLength).slice();
         const frame: CapturedFrame = { image, image_format: sent.frame_capture.image_format, meta_data };
+        const refusal = refusalOf(image);
 
         this.#sent = null;
         for (const pending of sent.captures) {
             clearTimeout(pending.timeout);
-            pending.resolve(frame);
+            if (refusal === null) {
+                pending.resolve(frame);
+            } else {
+                pending.reject(new Error(`The renderer refused the capture. ${refusal}`));
+            }
         }
 
         this.#sendNext();
@@ -168,7 +189,8 @@ export class ImageFrameConsumer extends EncodedFrameConsumer {
      * @param params.timeout_ms How long to wait for the frame. 30 seconds by default.
      *
      * @rejects If the consumer is not configured, if the frame cannot be requested, if it does not
-     * arrive in time, or if the consumer is released first (as on disconnecting).
+     * arrive in time, if the renderer refuses it (see {@link ImageFormat}), or if the consumer is
+     * released first (as on disconnecting).
      */
     async capture({
         image_format = "jpeg",

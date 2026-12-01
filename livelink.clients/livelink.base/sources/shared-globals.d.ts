@@ -125,3 +125,13 @@ interface Crypto {
 }
 
 declare const crypto: Crypto;
+
+//------------------------------------------------------------------------------
+interface TextDecoder {
+    decode(input?: Uint8Array): string;
+}
+
+declare const TextDecoder: {
+    prototype: TextDecoder;
+    new (): TextDecoder;
+};

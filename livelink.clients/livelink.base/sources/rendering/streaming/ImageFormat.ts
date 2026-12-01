@@ -7,6 +7,11 @@ import type { Commands, Enums } from "@3dverse/livelink.core";
  * floats, untouched: values out of [0, 1], infinities and NaNs included. `"exr_zip"` is the same
  * under EXR's lossless ZIP compression: a smaller file, longer to encode.
  *
+ * A viewport showing a render target of integers or of depth is only captured as an EXR, alone in
+ * the frame and at its target's size. The file then holds the target's own channels: `R`, `G`,
+ * `B`, `A` of unsigned 32 bits integers, as many as the target has, or a single `Z` of floats for
+ * depth. Any other capture of such a target, or of one of several samples, is refused.
+ *
  * @category Streaming
  */
 export type ImageFormat = Enums.ImageFormat;
