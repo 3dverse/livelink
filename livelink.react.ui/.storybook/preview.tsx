@@ -47,12 +47,6 @@ const preview: Preview = {
                 foreground: { name: "Foreground", value: "var(--color-bg-foreground)" },
             },
         },
-        options: {
-            storySort: {
-                method: "alphabetical",
-                order: [],
-            },
-        },
         controls: {
             expanded: true,
             matchers: {

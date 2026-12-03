@@ -29,6 +29,7 @@ const config: StorybookConfig = {
             },
         };
     },
+    storySorts: [{ method: "alphabetical", order: [] }],
 };
 
 export default config;
