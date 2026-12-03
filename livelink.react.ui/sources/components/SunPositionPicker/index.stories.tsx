@@ -18,6 +18,12 @@ const meta = {
         hasShadowToggle: {
             type: "boolean",
         },
+        hasCardinalPoints: {
+            type: "boolean",
+        },
+        northAngle: {
+            control: { type: "range", min: -180, max: 180, step: 1 },
+        },
     },
 } satisfies Meta<typeof SunPositionPicker>;
 
