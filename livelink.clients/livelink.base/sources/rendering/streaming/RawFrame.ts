@@ -5,173 +5,187 @@ import type { Rect } from "../surfaces/Rect";
  * The pixel layouts a decoder running outside a browser can hand back.
  *
  * - `rgba` — 4 interleaved bytes per pixel.
- * - `yuv420p` — three planes (Y at full resolution, U then V at half resolution on both axes),
- *   1.5 bytes per pixel. What most video encoders and vision pipelines take.
+ * - `yuv420p` — three planes of 8 bits values, one after the other: Y at full resolution, then U,
+ *   then V, both at half resolution on both axes, rounded up. 1.5 bytes per pixel. What most video
+ *   encoders and vision pipelines take.
+ *
+ * In both, the rows are tightly packed: none is padded to a stride.
  *
  * @category Streaming
  */
 export type RawPixelFormat = "rgba" | "yuv420p";
+
+const RGBA_BYTES_PER_PIXEL = 4;
 
 /**
  * A decoded frame's pixels in main memory: what a decoder hands back where a browser decoder hands
  * back a `VideoFrame` or an `OffscreenCanvas`. A `FrameDecoder<RawFrame>` produces
  * `DecodedFrame<RawFrame>`.
  *
+ * It does not say how the colors of a `yuv420p` frame are encoded (their matrix and range): that
+ * is the decoder's to know.
+ *
  * @category Streaming
  */
-export type RawFrame = {
+export class RawFrame {
     /**
-     * The pixel bytes, laid out according to {@link RawFrame.format}.
+     * The pixel bytes, laid out according to {@link RawFrame.format}. They are not copied: the
+     * frame holds the array it was given.
      */
-    pixels: Uint8Array;
+    readonly pixels: Uint8Array;
 
     /**
      * How to read {@link RawFrame.pixels}.
      */
-    format: RawPixelFormat;
+    readonly format: RawPixelFormat;
 
-    width: number;
+    /**
+     * The width of the frame, in pixels.
+     */
+    readonly width: number;
 
-    height: number;
-};
+    /**
+     * The height of the frame, in pixels.
+     */
+    readonly height: number;
 
-/**
- * The bytes one frame of a format occupies: what a decoder reading a raw byte stream cuts it on,
- * having no frame boundaries of its own to go by.
- *
- * @category Streaming
- */
-export function computeFrameByteLength({
-    format,
-    width,
-    height,
-}: {
-    format: RawPixelFormat;
-    width: number;
-    height: number;
-}): number {
-    switch (format) {
-        case "rgba": {
-            return width * height * 4;
-        }
-        case "yuv420p": {
-            return width * height + 2 * Math.ceil(width / 2) * Math.ceil(height / 2);
+    /**
+     * The bytes one frame of a format occupies: what a decoder reading a raw byte stream cuts it
+     * on, having no frame boundaries of its own to go by.
+     */
+    static byteLength({ format, width, height }: { format: RawPixelFormat; width: number; height: number }): number {
+        switch (format) {
+            case "rgba": {
+                return width * height * RGBA_BYTES_PER_PIXEL;
+            }
+            case "yuv420p": {
+                return width * height + 2 * Math.ceil(width / 2) * Math.ceil(height / 2);
+            }
         }
     }
-}
 
-/**
- * Copies a rectangle out of a decoded frame: one camera's image out of the frame all of a client's
- * cameras share.
- *
- * @param params
- * @param params.frame - The full decoded frame.
- * @param params.rect - The region to copy, in pixels. For `yuv420p` it must be even-aligned on both
- * axes, which {@link packFrameLayout} guarantees.
- *
- * @returns A new frame holding that region, sharing nothing with `frame`, or `frame` itself when the
- * rect covers all of it.
- *
- * @throws RangeError if the rect reaches outside the frame, or is odd-aligned on a `yuv420p` one.
- *
- * @category Streaming
- */
-export function cropFrame({ frame, rect }: { frame: RawFrame; rect: Rect }): RawFrame {
-    const { left, top, width, height } = rect;
-
-    if (left === 0 && top === 0 && width === frame.width && height === frame.height) {
-        return frame;
-    }
-
-    if (left < 0 || top < 0 || left + width > frame.width || top + height > frame.height) {
-        throw new RangeError(
-            `Crop [${left}, ${top}, ${width}, ${height}] falls outside a ${frame.width}x${frame.height} frame.`,
-        );
-    }
-
-    switch (frame.format) {
-        case "rgba": {
-            return cropInterleaved({ frame, left, top, width, height, bytes_per_pixel: 4 });
+    /**
+     * @param params
+     * @param params.pixels - The pixel bytes, as many as {@link RawFrame.byteLength} gives.
+     * @param params.format - How the bytes are laid out.
+     * @param params.width - The width of the frame, in pixels.
+     * @param params.height - The height of the frame, in pixels.
+     *
+     * @throws RangeError if the size is not made of whole pixels, or if the pixels are not the
+     * bytes of a frame of that format and size.
+     */
+    constructor({
+        pixels,
+        format,
+        width,
+        height,
+    }: {
+        pixels: Uint8Array;
+        format: RawPixelFormat;
+        width: number;
+        height: number;
+    }) {
+        if (!Number.isInteger(width) || !Number.isInteger(height) || width < 0 || height < 0) {
+            throw new RangeError(`A frame of ${width}x${height} is not made of whole pixels.`);
         }
-        case "yuv420p": {
-            return cropYuv420p({ frame, left, top, width, height });
-        }
-    }
-}
 
-function cropInterleaved({
-    frame,
-    left,
-    top,
-    width,
-    height,
-    bytes_per_pixel,
-}: {
-    frame: RawFrame;
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-    bytes_per_pixel: number;
-}): RawFrame {
-    const source_stride = frame.width * bytes_per_pixel;
-    const target_stride = width * bytes_per_pixel;
-    const pixels = new Uint8Array(target_stride * height);
-
-    for (let row = 0; row < height; ++row) {
-        const source_offset = (top + row) * source_stride + left * bytes_per_pixel;
-        pixels.set(frame.pixels.subarray(source_offset, source_offset + target_stride), row * target_stride);
-    }
-
-    return { pixels, format: frame.format, width, height };
-}
-
-function cropYuv420p({
-    frame,
-    left,
-    top,
-    width,
-    height,
-}: {
-    frame: RawFrame;
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-}): RawFrame {
-    if (left % 2 !== 0 || top % 2 !== 0 || width % 2 !== 0 || height % 2 !== 0) {
-        throw new RangeError(
-            `A yuv420p crop must be even-aligned on both axes, got [${left}, ${top}, ${width}, ${height}].`,
-        );
-    }
-
-    const source_chroma_width = Math.ceil(frame.width / 2);
-    const source_chroma_height = Math.ceil(frame.height / 2);
-    const chroma_width = width / 2;
-    const chroma_height = height / 2;
-
-    const luma_size = frame.width * frame.height;
-    const chroma_size = source_chroma_width * source_chroma_height;
-
-    const pixels = new Uint8Array(width * height + 2 * chroma_width * chroma_height);
-
-    for (let row = 0; row < height; ++row) {
-        const source_offset = (top + row) * frame.width + left;
-        pixels.set(frame.pixels.subarray(source_offset, source_offset + width), row * width);
-    }
-
-    for (let plane = 0; plane < 2; ++plane) {
-        const source_plane_start = luma_size + plane * chroma_size;
-        const target_plane_start = width * height + plane * chroma_width * chroma_height;
-
-        for (let row = 0; row < chroma_height; ++row) {
-            const source_offset = source_plane_start + (top / 2 + row) * source_chroma_width + left / 2;
-            pixels.set(
-                frame.pixels.subarray(source_offset, source_offset + chroma_width),
-                target_plane_start + row * chroma_width,
+        const byte_length = RawFrame.byteLength({ format, width, height });
+        if (pixels.byteLength !== byte_length) {
+            throw new RangeError(
+                `A ${width}x${height} ${format} frame holds ${byte_length} bytes, got ${pixels.byteLength}.`,
             );
         }
+
+        this.pixels = pixels;
+        this.format = format;
+        this.width = width;
+        this.height = height;
     }
 
-    return { pixels, format: "yuv420p", width, height };
+    /**
+     * Copies a rectangle out of the frame: one camera's image out of the frame all of a client's
+     * cameras share.
+     *
+     * @param params
+     * @param params.rect - The region to copy, in whole pixels. For `yuv420p` it must be
+     * even-aligned on both axes, which {@link FrameLayout.pack} guarantees.
+     *
+     * @returns A new frame holding that region, sharing nothing with this one.
+     *
+     * @throws RangeError if the rect is not made of whole pixels, reaches outside the frame, or is
+     * odd-aligned on a `yuv420p` one.
+     */
+    crop({ rect }: { rect: Rect }): RawFrame {
+        const { left, top, width, height } = rect;
+
+        if (![left, top, width, height].every(Number.isInteger)) {
+            throw new RangeError(`Crop [${left}, ${top}, ${width}, ${height}] is not made of whole pixels.`);
+        }
+
+        if (left < 0 || top < 0 || width < 0 || height < 0 || left + width > this.width || top + height > this.height) {
+            throw new RangeError(
+                `Crop [${left}, ${top}, ${width}, ${height}] falls outside a ${this.width}x${this.height} frame.`,
+            );
+        }
+
+        switch (this.format) {
+            case "rgba": {
+                return this.#cropRgba({ left, top, width, height });
+            }
+            case "yuv420p": {
+                return this.#cropYuv420p({ left, top, width, height });
+            }
+        }
+    }
+
+    #cropRgba({ left, top, width, height }: { left: number; top: number; width: number; height: number }): RawFrame {
+        const source_stride = this.width * RGBA_BYTES_PER_PIXEL;
+        const target_stride = width * RGBA_BYTES_PER_PIXEL;
+        const pixels = new Uint8Array(target_stride * height);
+
+        for (let row = 0; row < height; ++row) {
+            const source_offset = (top + row) * source_stride + left * RGBA_BYTES_PER_PIXEL;
+            pixels.set(this.pixels.subarray(source_offset, source_offset + target_stride), row * target_stride);
+        }
+
+        return new RawFrame({ pixels, format: "rgba", width, height });
+    }
+
+    #cropYuv420p({ left, top, width, height }: { left: number; top: number; width: number; height: number }): RawFrame {
+        if (left % 2 !== 0 || top % 2 !== 0 || width % 2 !== 0 || height % 2 !== 0) {
+            throw new RangeError(
+                `A yuv420p crop must be even-aligned on both axes, got [${left}, ${top}, ${width}, ${height}].`,
+            );
+        }
+
+        const source_chroma_width = Math.ceil(this.width / 2);
+        const source_chroma_height = Math.ceil(this.height / 2);
+        const chroma_width = width / 2;
+        const chroma_height = height / 2;
+
+        const luma_size = this.width * this.height;
+        const chroma_size = source_chroma_width * source_chroma_height;
+
+        const pixels = new Uint8Array(width * height + 2 * chroma_width * chroma_height);
+
+        for (let row = 0; row < height; ++row) {
+            const source_offset = (top + row) * this.width + left;
+            pixels.set(this.pixels.subarray(source_offset, source_offset + width), row * width);
+        }
+
+        for (let plane = 0; plane < 2; ++plane) {
+            const source_plane_start = luma_size + plane * chroma_size;
+            const target_plane_start = width * height + plane * chroma_width * chroma_height;
+
+            for (let row = 0; row < chroma_height; ++row) {
+                const source_offset = source_plane_start + (top / 2 + row) * source_chroma_width + left / 2;
+                pixels.set(
+                    this.pixels.subarray(source_offset, source_offset + chroma_width),
+                    target_plane_start + row * chroma_width,
+                );
+            }
+        }
+
+        return new RawFrame({ pixels, format: "yuv420p", width, height });
+    }
 }
