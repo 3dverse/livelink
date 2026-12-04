@@ -674,6 +674,26 @@ export abstract class LivelinkBase<
     }
 
     /**
+     * Reload shaders of the session from the descriptions and the compiled code given, in place of
+     * the ones their assets hold: a shader is tried before it is saved. Nothing is stored, and the
+     * shaders are back to their assets in any other session. Every client of the session sees the
+     * reloaded shaders.
+     *
+     * The renderer does not answer: a shader the session has not loaded, or one it is already
+     * reloading, is skipped.
+     *
+     * @param params
+     * @param params.shaders The shaders to reload, each with its id, its description as the asset
+     * holds it, and its compiled code. The size of the code replaces the description's
+     * `payloadSize`.
+     *
+     * @experimental
+     */
+    reloadShaders({ shaders }: { shaders: Array<Commands.ShaderReload> }): void {
+        this._core.reloadShaders({ shaders });
+    }
+
+    /**
      * Start the loops flushing entity and scene settings changes to the server, or restart them at
      * new rates. Starting to stream starts them too.
      *
