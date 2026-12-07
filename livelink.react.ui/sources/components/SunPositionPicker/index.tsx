@@ -9,14 +9,21 @@ import { Checkbox } from "../../components-common";
 import styles from "./style.module.css";
 
 //------------------------------------------------------------------------------
+// Radius of the horizon circle: the sun is at the zenith in the center and on the horizon on this circle.
 const RADIUS = 40;
+// Width of the band beyond the horizon circle where the sun sets below the horizon.
+const NIGHT_BAND_WIDTH = 10;
+// Furthest the sun can be from the center, as a fraction of RADIUS.
+const MAX_SUN_DISTANCE = (RADIUS + NIGHT_BAND_WIDTH) / RADIUS;
 const LINE_WIDTH = 1;
 const CENTER_RADIUS = 3;
 const CENTER_MARGIN = 2;
 const SUN_RADIUS = 6;
 const SUN_MARGIN = 0;
-const CANVAS_SIZE = RADIUS * 2 + 20;
+const SUN_RAY_LENGTH = 3.5;
+const CANVAS_SIZE = (RADIUS + NIGHT_BAND_WIDTH + SUN_RADIUS + SUN_RAY_LENGTH) * 2 + 1;
 const CANVAS_SIZE_PX = `${CANVAS_SIZE}px`;
+const CARDINAL_POINTS_RADIUS = RADIUS + NIGHT_BAND_WIDTH / 2;
 
 //------------------------------------------------------------------------------
 const containerStyle = {
@@ -32,6 +39,7 @@ const canvasStyle = {
 //------------------------------------------------------------------------------
 const STROKE_COLOR = "#837cdf60";
 const HANDLE_COLOR = "#FFC700";
+const NIGHT_HANDLE_COLOR = "#8E93B8";
 const RED_COLOR = "#B32D27";
 const BLUE_COLOR = "#262CCD";
 
@@ -39,9 +47,20 @@ const BLUE_COLOR = "#262CCD";
 export const SunPositionPicker = ({
     sun,
     hasShadowToggle = true,
+    hasCardinalPoints = false,
+    northAngle = 0,
 }: {
     sun?: Entity | null;
     hasShadowToggle?: Boolean;
+    /**
+     * Shows the cardinal points (N, E, S, W) around the picker.
+     */
+    hasCardinalPoints?: boolean;
+    /**
+     * Direction of the north, in degrees, measured clockwise in the picker from the -Z axis (the top of the picker)
+     * towards the +X axis. Only used when `hasCardinalPoints` is set.
+     */
+    northAngle?: number;
 }) => {
     //--------------------------------------------------------------------------
     const bgCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -137,7 +156,6 @@ export const SunPositionPicker = ({
 
         let sunX = initX * RADIUS + centerX;
         let sunY = initY * RADIUS + centerY;
-        let sunZ = 0;
 
         const onSunEntityUpdated = (event: EntityUpdatedEvent) => {
             if (event.isAnyComponentDirty({ components: ["local_transform"] })) {
@@ -154,17 +172,14 @@ export const SunPositionPicker = ({
 
         const updateSunPosition = ({ x, y }: { x: number; y: number }) => {
             const distance = Math.sqrt(Math.pow(x - centerX, 2) + Math.pow(y - centerY, 2));
-            if (distance > RADIUS) {
+            const maxDistance = RADIUS * MAX_SUN_DISTANCE;
+            if (distance > maxDistance) {
                 const angle = Math.atan2(y - centerY, x - centerX);
-                const xCenterOffset = Math.cos(angle) * RADIUS;
-                const yCenterOffset = Math.sin(angle) * RADIUS;
-                sunX = centerX + xCenterOffset;
-                sunY = centerY + yCenterOffset;
-                sunZ = RADIUS;
+                sunX = centerX + Math.cos(angle) * maxDistance;
+                sunY = centerY + Math.sin(angle) * maxDistance;
             } else {
                 sunX = x;
                 sunY = y;
-                sunZ = distance;
             }
         };
 
@@ -198,8 +213,13 @@ export const SunPositionPicker = ({
             ctx.arc(centerX, centerY, 4, 0, 2 * Math.PI);
             ctx.fill();
 
+            // Below the horizon the sun is drawn dimmed and without rays.
+            const isNight = Math.hypot(sunX - centerX, sunY - centerY) > RADIUS;
+            const handleColor = isNight ? NIGHT_HANDLE_COLOR : HANDLE_COLOR;
+            ctx.strokeStyle = handleColor;
+
             // Draw sun
-            ctx.fillStyle = HANDLE_COLOR;
+            ctx.fillStyle = handleColor;
             ctx.beginPath();
             ctx.arc(sunX, sunY, SUN_RADIUS, 0, 2 * Math.PI);
             ctx.fill();
@@ -216,9 +236,13 @@ export const SunPositionPicker = ({
             ctx.lineTo(sunX - xOffset, sunY - yOffset);
             ctx.stroke();
 
+            if (isNight) {
+                return;
+            }
+
             // Draw sun rays
             const numRays = 12;
-            const rayLength = 3.5;
+            const rayLength = SUN_RAY_LENGTH;
             for (let i = 0; i < numRays; i++) {
                 const rayAngle = (i * 2 * Math.PI) / numRays;
                 const rayXStart = sunX + Math.cos(rayAngle) * SUN_RADIUS;
@@ -241,7 +265,10 @@ export const SunPositionPicker = ({
             // Shadow properties
             const shadowAngle = Math.atan2(dy, dx) + Math.PI;
             const shadowLength = distance * 0.8;
-            const shadowOpacity = 1 - distance / RADIUS;
+            const shadowOpacity = Math.max(0, 1 - distance / RADIUS);
+            if (shadowOpacity === 0) {
+                return;
+            }
             const shadowBlur = 10 + distance * 0.5;
             const shadowX = centerX + (Math.cos(shadowAngle) * shadowLength) / 2;
             const shadowY = centerY + (Math.sin(shadowAngle) * shadowLength) / 2;
@@ -263,11 +290,7 @@ export const SunPositionPicker = ({
         const update = () => {
             if (!sun) return;
             updateCanvas();
-            const normalizedPosition = [
-                (sunX - centerX) / RADIUS,
-                (sunY - centerY) / RADIUS,
-                1 - sunZ / RADIUS,
-            ] as Vec3;
+            const normalizedPosition: Vec2 = [(sunX - centerX) / RADIUS, (sunY - centerY) / RADIUS];
 
             sun.global_transform.eulerOrientation = sunPositionToEuler(normalizedPosition);
         };
@@ -275,6 +298,8 @@ export const SunPositionPicker = ({
         const onMouseDown = (event: PointerEvent) => {
             isMouseDown = true;
             event.stopPropagation();
+            // Keep receiving the moves when the pointer leaves the canvas, so the sun can be dragged to its furthest.
+            canvas.setPointerCapture(event.pointerId);
             showGrabbing();
             requestAnimationFrame(update);
 
@@ -340,8 +365,10 @@ export const SunPositionPicker = ({
             <div style={containerStyle}>
                 <div style={{ opacity: sun ? 1 : 0 }}>
                     <MovingLightHint ref={movingLightHintRef} />
+                    <NightBand />
                     <CircleShadow />
                     <canvas width={CANVAS_SIZE_PX} height={CANVAS_SIZE_PX} ref={bgCanvasRef} style={canvasStyle} />
+                    {hasCardinalPoints && <CardinalPoints northAngle={northAngle} />}
                     <canvas width={CANVAS_SIZE_PX} height={CANVAS_SIZE_PX} ref={sunCanvasRef} style={canvasStyle} />
                 </div>
                 {!sun && <Skeleton />}
@@ -376,6 +403,49 @@ const CircleShadow = () => {
 };
 
 //------------------------------------------------------------------------------
+const NightBand = () => {
+    return (
+        <div
+            className={styles.nightBand}
+            style={{ width: `${(RADIUS + NIGHT_BAND_WIDTH) * 2 + 1}px`, borderWidth: `${NIGHT_BAND_WIDTH}px` }}
+            role="presentation"
+        />
+    );
+};
+
+//------------------------------------------------------------------------------
+const CARDINAL_POINTS = [
+    { label: "N", offset: 0 },
+    { label: "E", offset: 90 },
+    { label: "S", offset: 180 },
+    { label: "W", offset: 270 },
+] as const;
+
+//------------------------------------------------------------------------------
+const CardinalPoints = ({ northAngle }: { northAngle: number }) => {
+    return (
+        <>
+            {CARDINAL_POINTS.map(({ label, offset }) => {
+                const angle = ((northAngle + offset) * Math.PI) / 180;
+                return (
+                    <span
+                        key={label}
+                        className={`${styles.cardinalPoint} ${label === "N" ? styles.north : ""}`}
+                        style={{
+                            left: `${CANVAS_SIZE / 2 + Math.sin(angle) * CARDINAL_POINTS_RADIUS}px`,
+                            top: `${CANVAS_SIZE / 2 - Math.cos(angle) * CARDINAL_POINTS_RADIUS}px`,
+                        }}
+                        aria-hidden
+                    >
+                        {label}
+                    </span>
+                );
+            })}
+        </>
+    );
+};
+
+//------------------------------------------------------------------------------
 const MovingLightHint = forwardRef<HTMLDivElement, {}>((_, ref) => {
     return <div ref={ref} className={styles.movingLightHint} role="presentation" />;
 });
@@ -387,6 +457,7 @@ const Skeleton = () => {
             className={styles.skeleton}
             style={{
                 width: `${RADIUS * 2}px`,
+                margin: `${(CANVAS_SIZE - RADIUS * 2) / 2}px`,
             }}
         >
             <FaRegSun className={styles.icon} />
@@ -395,22 +466,46 @@ const Skeleton = () => {
 };
 
 //------------------------------------------------------------------------------
-const sunPositionToEuler = (sunPosition: Vec3): Vec3 => {
+/**
+ * Euler angles of the sun light from its position in the picker.
+ *
+ * The position is normalized so that the horizon circle has a radius of 1: the sun is at the zenith in the center,
+ * on the horizon at a distance of 1 and below the horizon beyond.
+ */
+const sunPositionToEuler = (sunPosition: Vec2): Vec3 => {
     const [sunX, sunY] = sunPosition;
     const distance = Math.sqrt(sunX * sunX + sunY * sunY);
-    const normalizedPosition = [sunX / distance, sunY / distance];
-    const yaw = distance === 0 ? 0 : Math.atan2(normalizedPosition[0], normalizedPosition[1]);
-    const pitch_degrees = (1 - distance) * -90;
+    const yaw = distance === 0 ? 0 : Math.atan2(sunX, sunY);
+    const pitch_degrees = (distance - 1) * 90;
     const yaw_degrees = (yaw * 180) / Math.PI;
     return [pitch_degrees, yaw_degrees, 0];
 };
 
 //------------------------------------------------------------------------------
+/**
+ * Position of the sun in the picker from the euler angles of the sun light, normalized as in `sunPositionToEuler`.
+ *
+ * The position is read from the direction the light comes from, so any euler angles describing the same orientation
+ * give the same position.
+ */
 const eulerToSunPosition = (euler: Vec3): Vec2 => {
-    const [pitch, yaw] = euler;
-    const yaw_radiants = (yaw * Math.PI) / 180;
-    const distance = Math.max(-1, Math.min(pitch / 90 + 1, 1));
-    const sunX = -Math.cos(yaw_radiants + Math.PI / 2) * distance;
-    const sunY = Math.sin(yaw_radiants + Math.PI / 2) * distance;
-    return [sunX, sunY];
+    // The light shines along its -Z axis, rotated by Z * Y * X.
+    const [x, y, z] = euler.map(degrees => (degrees * Math.PI) / 180);
+    const [cx, sx] = [Math.cos(x), Math.sin(x)];
+    const [cy, sy] = [Math.cos(y), Math.sin(y)];
+    const [cz, sz] = [Math.cos(z), Math.sin(z)];
+
+    // Direction towards the sun.
+    const toSunX = cx * sy * cz + sx * sz;
+    const toSunY = cx * sy * sz - sx * cz;
+    const toSunZ = cx * cy;
+
+    const elevation = Math.asin(Math.max(-1, Math.min(toSunY, 1)));
+    const distance = Math.min(1 - elevation / (Math.PI / 2), MAX_SUN_DISTANCE);
+    const horizontalLength = Math.hypot(toSunX, toSunZ);
+    if (horizontalLength < 1e-6) {
+        return [0, 0];
+    }
+
+    return [(toSunX / horizontalLength) * distance, (toSunZ / horizontalLength) * distance];
 };

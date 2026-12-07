@@ -47,7 +47,7 @@ export class Keyboard extends InputDevice {
         event.preventDefault();
 
         const keyData = this.#getKeyData(event);
-        this.#instance._sendInput({
+        this.#instance.sendInputState({
             input_state: {
                 input_operation: "on_key_down",
                 input_data: keyData,
@@ -62,7 +62,7 @@ export class Keyboard extends InputDevice {
         event.preventDefault();
 
         const keyData = this.#getKeyData(event);
-        this.#instance._sendInput({
+        this.#instance.sendInputState({
             input_state: {
                 input_operation: "on_key_up",
                 input_data: keyData,
@@ -74,7 +74,7 @@ export class Keyboard extends InputDevice {
      *
      */
     #resetInputs = (): void => {
-        this.#instance._sendInput({
+        this.#instance.sendInputState({
             input_state: {
                 input_operation: "reset",
             },

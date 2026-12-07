@@ -9,6 +9,8 @@ import type {
     ComponentsRecord,
     ScriptDataObject,
     Events,
+    Components,
+    Mat4,
     Quat,
     Vec3,
 } from "@3dverse/livelink.core";
@@ -19,9 +21,14 @@ import { EntityComponents, type DefaultValue } from "../../_prebuild/EntityCompo
 //------------------------------------------------------------------------------
 import type { EntityCreationOptions, SceneEntityInterface } from "./Scene";
 import { EntityUpdatedEvent, EntityVisibilityChangedEvent } from "./EntityEvents";
-import { ScriptEventEmitted, ScriptEventReceived, ScriptEvents } from "./ScriptEvents";
-import { TypedEventTarget } from "../TypedEventTarget";
+import type { Transform } from "./Transform";
+import type { Aabb } from "./Aabb";
+import { ScriptEventEmitted, type ScriptEventReceived } from "./ScriptEvents";
+import { EntityScriptEvents } from "./EntityScriptEvents";
 import { quaternionFromEuler, quaternionToEuler } from "../maths";
+import type { Client } from "../session/Client";
+import { aabbToWorld } from "./WorldTransformMath";
+import { EntityTransform } from "./EntityTransform";
 
 /**
  * An entity in a scene.
@@ -61,22 +68,9 @@ export class Entity extends EntityComponents {
     readonly #deleted_components = new Set<ComponentName>();
 
     /**
-     * Last-known-synchronized rotation pair of the `local_transform` component, stored as value
-     * copies (never references into the live component). Used by the mutate-then-flag path to
-     * detect which rotation representation the caller mutated, so the other one can be recomputed
-     * (see {@link Entity.updateComponent}).
+     * The listeners of the entity's script events.
      */
-    #rotation_shadow: { orientation: Quat; eulerOrientation: Vec3 } | null = null;
-
-    /**
-     *
-     */
-    readonly #script_event_received_event_target = new TypedEventTarget<ScriptEvents<ScriptEventReceived>>();
-
-    /**
-     *
-     */
-    readonly #script_event_emitted_event_target = new TypedEventTarget<ScriptEvents<ScriptEventEmitted>>();
+    readonly #script_events = new EntityScriptEvents();
 
     /**
      * @deprecated
@@ -97,6 +91,15 @@ export class Entity extends EntityComponents {
      *
      */
     #parent: Entity | null = null;
+
+    /**
+     * The entity's transforms: its world transform, and the sync of its `local_transform`'s two
+     * rotation representations.
+     */
+    readonly #transform: EntityTransform = new EntityTransform({
+        local_transform: () => this._unsafeGetComponentValue({ component_name: "local_transform" }),
+        parent: (): EntityTransform | null => (this.#parent === null ? null : this.#parent.#transform),
+    });
 
     /**
      * @internal
@@ -209,6 +212,51 @@ export class Entity extends EntityComponents {
     }
 
     /**
+     * The global transform of the entity, derived from its `local_transform` and those of its
+     * ancestors, and recomputed on read when any of them changed.
+     *
+     * The returned object is frozen. Assign a (partial) global transform instead, which derives the
+     * local transform from it and flags `local_transform`.
+     *
+     * @example
+     * ```typescript
+     * const { position } = entity.global_transform;
+     * entity.global_transform = { position: [0, 1, 0] };
+     * ```
+     */
+    get global_transform(): Readonly<Transform> {
+        return this.#transform.world.transform;
+    }
+
+    /**
+     * The global transform of the entity.
+     */
+    set global_transform(value: Partial<Transform>) {
+        this.updateComponent("local_transform", this.#transform.localPatchFromGlobal(value));
+    }
+
+    /**
+     * The global bounding box (aabb) of the entity.
+     */
+    get global_aabb(): Aabb {
+        return aabbToWorld({ local_aabb: this.local_aabb, ls_to_ws: this.ls_to_ws });
+    }
+
+    /**
+     * The local space to world space matrix of the entity.
+     */
+    get ls_to_ws(): Readonly<Mat4> {
+        return this.#transform.world.ls_to_ws;
+    }
+
+    /**
+     * The world space to local space matrix of the entity.
+     */
+    get ws_to_ls(): Readonly<Mat4> {
+        return this.#transform.world.ws_to_ls;
+    }
+
+    /**
      * @internal
      */
     constructor({
@@ -274,13 +322,7 @@ export class Entity extends EntityComponents {
         onReceived?: (evt: ScriptEventReceived) => void;
         onEmitted?: (evt: ScriptEventEmitted) => void;
     }): void {
-        if (onReceived) {
-            this.#script_event_received_event_target.addEventListener(event_map_id + "/" + event_name, onReceived);
-        }
-
-        if (onEmitted) {
-            this.#script_event_emitted_event_target.addEventListener(event_map_id + "/" + event_name, onEmitted);
-        }
+        this.#script_events.addListener({ event_map_id, event_name, onReceived, onEmitted });
     }
 
     /**
@@ -303,13 +345,7 @@ export class Entity extends EntityComponents {
         onReceived?: (evt: ScriptEventReceived) => void;
         onEmitted?: (evt: ScriptEventEmitted) => void;
     }): void {
-        if (onReceived) {
-            this.#script_event_received_event_target.removeEventListener(event_map_id + "/" + event_name, onReceived);
-        }
-
-        if (onEmitted) {
-            this.#script_event_emitted_event_target.removeEventListener(event_map_id + "/" + event_name, onEmitted);
-        }
+        this.#script_events.removeListener({ event_map_id, event_name, onReceived, onEmitted });
     }
 
     /**
@@ -379,13 +415,17 @@ export class Entity extends EntityComponents {
         component_name: _ComponentName,
         value?: Partial<ComponentType<_ComponentName>> | DefaultValue,
     ): void {
+        if (component_name === "local_transform") {
+            this.#transform.invalidate();
+        }
+
         if (value === undefined) {
             // Mutate-then-flag: flag the current stored value, if any.
             if (this._unsafeGetComponentValue({ component_name }) === undefined) {
                 return;
             }
             if (component_name === "local_transform") {
-                this.#resyncLocalTransformRotation();
+                this.#transform.resyncRotation();
             }
             this._markComponentAsDirty({ component_name, is_new: false });
             return;
@@ -455,7 +495,8 @@ export class Entity extends EntityComponents {
 
         this._unsafeSetComponentValue({ component_name, value: undefined });
         if (component_name === "local_transform") {
-            this.#rotation_shadow = null;
+            this.#transform.refreshRotationShadow();
+            this.#transform.invalidate();
         }
         this._markComponentAsDeleted({ component_name });
     }
@@ -463,53 +504,50 @@ export class Entity extends EntityComponents {
     /**
      * @internal
      *
-     * Re-copy the stored `local_transform` rotation pair into the shadow used by the
-     * mutate-then-flag direction detection (see {@link Entity.updateComponent}). Called after every
-     * code path that establishes a synchronized quaternion/euler pair. Protected so subclasses
-     * writing the stored value directly (the browser entity's constructor and
-     * `_setLocalTransform`) can keep the shadow fresh.
+     * Returns the stored `local_transform`, first storing a default one if the entity has none. The
+     * default is stored, not flagged: flagging is up to the caller.
      */
-    protected _refreshLocalTransformShadow(): void {
-        const local_transform = this._unsafeGetComponentValue({ component_name: "local_transform" });
-        if (local_transform === undefined) {
-            this.#rotation_shadow = null;
-            return;
+    _ensureLocalTransform(): Components.LocalTransform {
+        const stored_local_transform = this._unsafeGetComponentValue({ component_name: "local_transform" });
+        if (stored_local_transform !== undefined) {
+            return stored_local_transform;
         }
 
-        this.#rotation_shadow = {
-            orientation: [...local_transform.orientation] as Quat,
-            eulerOrientation: [...local_transform.eulerOrientation] as Vec3,
-        };
+        const local_transform = this.#scene._sanitizeComponentValue({
+            component_name: "local_transform",
+            value: undefined,
+        });
+        this._unsafeSetComponentValue({ component_name: "local_transform", value: local_transform });
+        this.#transform.refreshRotationShadow();
+        return local_transform;
     }
 
     /**
-     * Re-synchronize the quaternion / euler representations of the stored `local_transform` after
-     * caller-side mutations (the mutate-then-flag path). The shadow tells which representation the
-     * caller mutated: that one is authoritative and the other is recomputed from it. When both (or
-     * neither) changed, the stored values are trusted as-is — the same policy as the value-patch
-     * path (see {@link normalizeLocalTransformPatch}). Recomputed values are written element-wise
-     * in place so the array references captured by the browser transform proxies stay live.
+     * @internal
+     *
+     * Move the entity to a global transform received from elsewhere, another client's camera pose:
+     * derives the local transform and dispatches the update, without flagging the entity, so the
+     * pose is not sent back.
      */
-    #resyncLocalTransformRotation(): void {
-        const local_transform = this._unsafeGetComponentValue({ component_name: "local_transform" });
-        if (local_transform === undefined) {
-            this.#rotation_shadow = null;
-            return;
-        }
+    _setGlobalTransform({
+        global_transform,
+        emitter,
+    }: {
+        global_transform: Partial<Transform>;
+        emitter: Client | null;
+    }): void {
+        assignComponentPatchInPlace(this._ensureLocalTransform(), this.#transform.localPatchFromGlobal(global_transform));
+        this.#transform.refreshRotationShadow();
+        this.#transform.invalidate();
 
-        const shadow = this.#rotation_shadow;
-        if (shadow !== null) {
-            const orientation_changed = !areArraysEqual(local_transform.orientation, shadow.orientation);
-            const euler_changed = !areArraysEqual(local_transform.eulerOrientation, shadow.eulerOrientation);
-
-            if (orientation_changed && !euler_changed) {
-                copyArrayInPlace(local_transform.eulerOrientation, quaternionToEuler(local_transform.orientation));
-            } else if (euler_changed && !orientation_changed) {
-                copyArrayInPlace(local_transform.orientation, quaternionFromEuler(local_transform.eulerOrientation));
-            }
-        }
-
-        this._refreshLocalTransformShadow();
+        this._dispatchEvent(
+            new EntityUpdatedEvent({
+                emitter,
+                updated_components: ["local_transform"],
+                deleted_components: [],
+                new_components: [],
+            }),
+        );
     }
 
     /**
@@ -531,9 +569,13 @@ export class Entity extends EntityComponents {
 
     /**
      * @internal
+     *
+     * Drops the world transform here rather than in `set parent`, which the engine's reparent
+     * bypasses: the local transform is kept, so a reparent moves the world pose.
      */
     _set_parent(parent: Entity | null): void {
         this.#parent = parent;
+        this.#transform.invalidate();
     }
 
     /**
@@ -548,8 +590,7 @@ export class Entity extends EntityComponents {
         components: EntityCore | ComponentsManifest | Partial<ComponentsRecord>;
         deleted_components?: Array<ComponentName>;
     } & (
-        | { dispatch_event: false; emitter?: undefined }
-        | { dispatch_event: true; emitter: Events.Emitter | null }
+        { dispatch_event: false; emitter?: undefined } | { dispatch_event: true; emitter: Events.Emitter | null }
     )): void {
         this.#applyComponents({ components, deleted_components });
 
@@ -585,7 +626,14 @@ export class Entity extends EntityComponents {
                 default: {
                     // Apply component value without marking as dirty
                     const existing = this._unsafeGetComponentValue({ component_name });
-                    if (existing !== undefined) {
+                    if (existing !== undefined && component_name === "local_transform") {
+                        // In place, with both rotation representations: the arrays callers hold
+                        // stay live, and the euler angles follow a new quaternion and vice versa.
+                        assignComponentPatchInPlace(
+                            existing,
+                            normalizeLocalTransformPatch(components[component_name] as LocalTransformPatch),
+                        );
+                    } else if (existing !== undefined) {
                         Object.assign(existing, components[component_name]);
                     } else {
                         const sanitized = this.#scene._sanitizeComponentValue({
@@ -604,7 +652,8 @@ export class Entity extends EntityComponents {
         }
 
         if ("local_transform" in components || deleted_components.includes("local_transform")) {
-            this._refreshLocalTransformShadow();
+            this.#transform.refreshRotationShadow();
+            this.#transform.invalidate();
         }
     }
 
@@ -616,7 +665,7 @@ export class Entity extends EntityComponents {
             // Keep the mutate-then-flag shadow fresh after every path that establishes a
             // synchronized rotation pair and flags dirty: the value-patch path and the browser
             // transform-proxy writes.
-            this._refreshLocalTransformShadow();
+            this.#transform.refreshRotationShadow();
         }
         this.#dirty_components.add(component_name);
         this.#scene._entity_registry._addDirtyEntity({ entity: this });
@@ -677,7 +726,7 @@ export class Entity extends EntityComponents {
         target_rtids: Array<RTID>;
         data_object: ScriptDataObject;
     }): void {
-        this.#script_event_emitted_event_target._dispatchEvent(
+        this.#script_events.dispatchEmitted(
             new ScriptEventEmitted({
                 scene: this.#scene,
                 event_name,
@@ -696,7 +745,7 @@ export class Entity extends EntityComponents {
     }: {
         script_event_received_event: ScriptEventReceived;
     }): void {
-        this.#script_event_received_event_target._dispatchEvent(script_event_received_event);
+        this.#script_events.dispatchReceived(script_event_received_event);
     }
 
     /**
@@ -746,8 +795,8 @@ function normalizeLocalTransformPatch<T extends LocalTransformPatch>(patch: T): 
  * replacing them. This is a contract of the explicit component model, not an optimization: a handle
  * obtained from {@link Entity.getComponent} (and any nested array pulled off it) must keep reading
  * and writing the live values across patch merges, or the documented mutate-then-flag pattern would
- * silently operate on stale objects. The browser SDK's transform proxies are one consumer of this
- * contract — they capture the component's arrays at construction time.
+ * silently operate on stale objects. The browser SDK's component proxies are one consumer of this
+ * contract — they wrap the stored value they were created for.
  */
 function assignComponentPatchInPlace(existing: object, patch: object): void {
     const target = existing as Record<string, unknown>;
@@ -761,25 +810,5 @@ function assignComponentPatchInPlace(existing: object, patch: object): void {
         } else {
             target[key] = value;
         }
-    }
-}
-
-/**
- * Exact element-wise equality. Used by the mutate-then-flag rotation shadow: the shadow holds exact
- * copies of the last-synchronized values, so any caller mutation differs exactly — no epsilon
- * needed.
- */
-function areArraysEqual(a: ReadonlyArray<number>, b: ReadonlyArray<number>): boolean {
-    return a.length === b.length && a.every((value, index) => value === b[index]);
-}
-
-/**
- * Copy values into an existing array without replacing it, so references captured elsewhere (the
- * browser SDK's transform proxies) keep reading and writing the live values.
- */
-function copyArrayInPlace(target: Array<number>, values: ReadonlyArray<number>): void {
-    target.length = values.length;
-    for (let i = 0; i < values.length; i++) {
-        target[i] = values[i];
     }
 }

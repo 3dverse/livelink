@@ -139,7 +139,7 @@ export class Mouse extends InputDevice {
         }
         const position = this.#getMousePosition(event);
         const input_data = this.#getMouseData({ viewport, x: position.x, y: position.y });
-        this.#instance._sendInput({
+        this.#instance.sendInputState({
             input_state: {
                 input_operation: ["lbutton_down", "mbutton_down", "rbutton_down"][event.button] as Enums.InputOperation,
                 input_data,
@@ -157,7 +157,7 @@ export class Mouse extends InputDevice {
         }
         const position = this.#getMousePosition(event);
         const input_data = this.#getMouseData({ viewport, x: position.x, y: position.y });
-        this.#instance._sendInput({
+        this.#instance.sendInputState({
             input_state: {
                 input_operation: ["lbutton_up", "mbutton_up", "rbutton_up"][event.button] as Enums.InputOperation,
                 input_data,
@@ -171,7 +171,7 @@ export class Mouse extends InputDevice {
     #onMouseMove = ({ viewport, event }: { viewport: Viewport; event: MouseEvent }): void => {
         const position = this.#getMousePosition(event);
         const input_data = this.#getMouseData({ viewport, x: position.x, y: position.y });
-        this.#instance._sendInput({ input_state: { input_operation: "mouse_move", input_data } });
+        this.#instance.sendInputState({ input_state: { input_operation: "mouse_move", input_data } });
     };
 
     /**

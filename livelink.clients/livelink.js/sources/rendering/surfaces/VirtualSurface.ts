@@ -1,4 +1,4 @@
-import { Rect } from "./Rect";
+import { Rect } from "@livelink.base/rendering/surfaces/Rect";
 import { RenderingSurfaceBase } from "./RenderingSurfaceBase";
 
 /**

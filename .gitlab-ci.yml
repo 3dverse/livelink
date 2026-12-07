@@ -77,7 +77,7 @@ js:build:libs:
   before_script:
     - !reference [.node-cache, before_script]
   variables:
-    NPM_INSTALL_ARGS: "--workspace=livelink.clients/livelink.js --workspace=livelink.clients/livelink.agent --workspace=livelink.react --workspace=livelink.react.ui --workspace=livelink.three --workspace=livelink.webxr"
+    NPM_INSTALL_ARGS: "--workspace=livelink.clients/livelink.js --workspace=livelink.clients/livelink.agent --workspace=livelink.react --workspace=livelink.react.ui --workspace=livelink.three --workspace=livelink.webxr --workspace=livelink.mcp"
   script:
     - npm run build:js
     - npm run build:agent
@@ -85,6 +85,7 @@ js:build:libs:
     - npm run build:three
     - npm run build:react.ui
     - npm run build:webxr
+    - npm run build:mcp
   rules:
     - if: *default-branch-rule
     - if: *merge-request-on-release-rule
@@ -148,7 +149,7 @@ js:livelink.js:test:unit:
   before_script:
     - !reference [.node-cache, before_script]
   variables:
-    NPM_INSTALL_ARGS: "--workspace=livelink.clients/livelink.base --workspace=livelink.clients/livelink.js --workspace=livelink.clients/livelink.agent"
+    NPM_INSTALL_ARGS: "--workspace=livelink.clients/livelink.base --workspace=livelink.clients/livelink.js --workspace=livelink.clients/livelink.agent --workspace=livelink.mcp"
   script:
     - npm run test
   rules:

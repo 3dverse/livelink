@@ -1,10 +1,11 @@
-import type { RelativeRect } from "../surfaces/Rect";
-import type { DecodedFrame } from "../streaming/EncodedFrameConsumer";
+import type { RelativeRect } from "@livelink.base/rendering/surfaces/RelativeRect";
+import type { DecodedFrame } from "@livelink.base/rendering/streaming/DecodedFrame";
+import type { DecodedPixels } from "../streaming/RemoteFrameProxy";
 
 /**
  * @category Rendering Contexts
  */
-export type FrameSection = DecodedFrame & { section: RelativeRect };
+export type FrameSection = DecodedFrame<DecodedPixels> & { section: RelativeRect };
 
 /**
  * @category Rendering Contexts

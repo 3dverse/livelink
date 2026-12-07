@@ -1,6 +1,7 @@
 //------------------------------------------------------------------------------
 import type { Enums, Vec2, Vec3 } from "@3dverse/livelink.core";
 import { TypedEventTarget } from "@livelink.base/TypedEventTarget";
+import { RelativeRect } from "@livelink.base/rendering/surfaces/RelativeRect";
 
 //------------------------------------------------------------------------------
 import { vec3 } from "gl-matrix";
@@ -9,7 +10,6 @@ import { vec3 } from "gl-matrix";
 import { Livelink } from "../../Livelink";
 import { Entity } from "../../scene/Entity";
 
-import { RelativeRect } from "../surfaces/Rect";
 import { OverlayInterface } from "../surfaces/OverlayInterface";
 import { RenderingSurfaceBase } from "../surfaces/RenderingSurfaceBase";
 
@@ -97,7 +97,24 @@ export class Viewport extends TypedEventTarget<ViewportEvents> {
     /**
      * Whether the attached camera is controlled by the current client.
      */
-    is_camera_controlled_by_current_client: boolean = false;
+    #is_camera_controlled_by_current_client: boolean = false;
+
+    /**
+     * Whether the attached camera is controlled by the current client, e.g. through a camera
+     * controller. The poses other clients report for it are then not applied.
+     */
+    get is_camera_controlled_by_current_client(): boolean {
+        return this.#is_camera_controlled_by_current_client;
+    }
+
+    /**
+     * Whether the attached camera is controlled by the current client. Changing it updates the
+     * frame layout.
+     */
+    set is_camera_controlled_by_current_client(is_controlled: boolean) {
+        this.#is_camera_controlled_by_current_client = is_controlled;
+        this.#core._refreshViewports();
+    }
 
     /**
      * The rendering surface on which the viewport is displayed.
@@ -368,20 +385,11 @@ export class Viewport extends TypedEventTarget<ViewportEvents> {
             return null;
         }
 
-        const res = await this.#core._castScreenSpaceRay({
-            screenSpaceRayQuery: {
-                camera_rtid: this.#camera_projection.camera_entity.rtid,
-                pos: screen_position,
-                mode,
-            },
+        return await this.#core.castScreenSpaceRay({
+            camera_entity: this.#camera_projection.camera_entity,
+            screen_position,
+            mode,
         });
-
-        if (res.entity_rtid === 0n) {
-            return null;
-        }
-
-        const entity = await this.#core.scene._findEntity({ entity_rtid: res.entity_rtid });
-        return { entity, world_position: res.position, world_normal: res.normal };
     }
 
     /**

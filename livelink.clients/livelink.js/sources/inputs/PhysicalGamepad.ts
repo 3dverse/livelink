@@ -1,5 +1,5 @@
 import type { Livelink } from "../Livelink";
-import { GamepadInputRelay, GamepadJoystick, GamepadAxis } from "./GamepadInputRelay";
+import { GamepadInputRelay, GamepadJoystick, GamepadAxis } from "@livelink.base/inputs/GamepadInputRelay";
 import { InputDevice } from "./InputDevice";
 
 /**

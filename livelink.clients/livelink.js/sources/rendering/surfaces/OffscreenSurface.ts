@@ -1,10 +1,12 @@
 //------------------------------------------------------------------------------
-import { Rect, RelativeRect } from "./Rect";
+import { Rect } from "@livelink.base/rendering/surfaces/Rect";
+import { RelativeRect } from "@livelink.base/rendering/surfaces/RelativeRect";
 import { Entity } from "../../scene/Entity";
 import { CanvasContextType } from "./RenderingSurface";
 import { ContextProvider } from "../contexts/ContextProvider";
 import { RenderingSurfaceBase } from "./RenderingSurfaceBase";
-import { DecodedFrame } from "../streaming/EncodedFrameConsumer";
+import type { DecodedFrame } from "@livelink.base/rendering/streaming/DecodedFrame";
+import type { DecodedPixels } from "../streaming/RemoteFrameProxy";
 import { RenderingSurfaceResizedEvent } from "./RenderingSurfaceEvents";
 
 /**
@@ -125,7 +127,7 @@ export class OffscreenSurface<ContextType extends CanvasContextType, ContextOpti
     /**
      * @internal
      */
-    protected _drawFrame({ decoded_frame }: { decoded_frame: DecodedFrame }): void {
+    protected _drawFrame({ decoded_frame }: { decoded_frame: DecodedFrame<DecodedPixels> }): void {
         this.#context.drawFrameSection({
             frame_section: {
                 pixels: decoded_frame.pixels,

@@ -166,8 +166,20 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
     #scene_loaded_promise = new PromiseWithResolver<void>();
 
     /**
+     * Whether the server has finished loading every pending scene and payload, as reported by the
+     * last asset loading status received.
+     */
+    #are_assets_loaded: boolean = false;
+
+    /**
+     * Resolves once the server reports it has finished loading every pending scene and payload.
+     * Replaced with a fresh pending promise whenever the server starts loading again.
+     */
+    #assets_loaded_promise = new PromiseWithResolver<void>();
+
+    /**
      * Resolves when the livelink instance is disconnected, so that a pending
-     * {@link waitForSceneLoaded} can resolve immediately.
+     * {@link waitForSceneLoaded} or {@link waitForAssetsLoaded} can resolve immediately.
      */
     #disconnected_promise = new PromiseWithResolver<void>();
 
@@ -829,12 +841,39 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
     }
 
     /**
+     * Wait until the server reports it has finished loading every pending scene and payload (mesh
+     * and texture data, shaders), so that a frame rendered next shows them. Resolves immediately if
+     * the server already reported so.
+     *
+     * Like {@link waitForSceneLoaded}, **this has no timeout and never rejects**: race it against a
+     * deadline of your own.
+     *
+     * @returns `true` once the server reports everything loaded, `false` if the session was
+     * disconnected before it did.
+     */
+    async waitForAssetsLoaded(): Promise<boolean> {
+        if (this.#are_assets_loaded) {
+            return true;
+        }
+
+        return await Promise.race([
+            this.#assets_loaded_promise.promise.then(() => true),
+            this.#disconnected_promise.promise.then(() => false),
+        ]);
+    }
+
+    /**
      * @internal
      * Track whether the server is done loading scenes, applying the same test the core applies to
      * decide a scene is loaded. `loading_payloads` is deliberately not part of it: payloads are mesh
-     * and texture data, whose streaming says nothing about whether an entity exists yet.
+     * and texture data, whose streaming says nothing about whether an entity exists yet. It is part
+     * of whether the assets are loaded.
      */
-    _onAssetLoadingStatusReceived = ({ pending_scenes, pending_requests }: Events.AssetLoadingStatusEvent): void => {
+    _onAssetLoadingStatusReceived = ({
+        loading_payloads,
+        pending_scenes,
+        pending_requests,
+    }: Events.AssetLoadingStatusEvent): void => {
         const loaded = pending_scenes === 0 && pending_requests === 0;
 
         if (loaded) {
@@ -848,6 +887,19 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
             // promise would orphan whoever is already awaiting it.
             this.#is_scene_loaded = false;
             this.#scene_loaded_promise = new PromiseWithResolver<void>();
+        }
+
+        const assets_loaded = loaded && !loading_payloads;
+
+        if (assets_loaded) {
+            if (!this.#are_assets_loaded) {
+                this.#are_assets_loaded = true;
+                this.#assets_loaded_promise.resolve();
+            }
+        } else if (this.#are_assets_loaded) {
+            // Same transition as above, for the assets.
+            this.#are_assets_loaded = false;
+            this.#assets_loaded_promise = new PromiseWithResolver<void>();
         }
     };
 

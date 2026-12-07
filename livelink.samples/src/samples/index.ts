@@ -70,6 +70,7 @@ import ScriptEvents from "./advanced/x-script-events/manifest";
 import Audio from "./advanced/x-audio/manifest";
 import Material from "./advanced/x-material/manifest";
 import HeadlessClient from "./advanced/x-headless-client/manifest";
+import ImageCaptureClient from "./advanced/x-image-capture-client/manifest";
 import DataIngestion from "./advanced/x-agent-data-ingestion/manifest";
 import MultiplayerGame from "./advanced/x-agent-multiplayer-game/manifest";
 
@@ -178,6 +179,7 @@ export default [
             Audio,
             Material,
             HeadlessClient,
+            ImageCaptureClient,
             DataIngestion,
             MultiplayerGame,
         ],

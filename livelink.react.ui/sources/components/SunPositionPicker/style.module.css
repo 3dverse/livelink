@@ -74,3 +74,34 @@
         opacity: 0.5;
     }
 }
+
+.nightBand {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+
+    box-sizing: border-box;
+    aspect-ratio: 1;
+
+    border-style: solid;
+    border-color: #544ebe2e;
+    border-radius: 100%;
+    pointer-events: none;
+}
+
+.cardinalPoint {
+    position: absolute;
+    transform: translate(-50%, -50%);
+
+    font-size: 8px;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--3dverse-color-content-tertiary);
+    pointer-events: none;
+    user-select: none;
+
+    &.north {
+        color: var(--3dverse-color-content-primary);
+    }
+}

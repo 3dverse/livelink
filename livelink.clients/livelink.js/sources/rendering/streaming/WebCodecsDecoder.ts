@@ -2,9 +2,10 @@
 import type { Enums, Vec2i } from "@3dverse/livelink.core";
 
 //------------------------------------------------------------------------------
-import { FrameMetaData } from "./FrameMetaData";
-import { EncodedFrame, EncodedFrameConsumer } from "./EncodedFrameConsumer";
-import { DecodedFrameConsumer } from "./DecodedFrameConsumer";
+import type { FrameMetaData } from "@livelink.base/rendering/streaming/FrameMetaData";
+import type { EncodedFrame } from "@livelink.base/rendering/streaming/EncodedFrame";
+import type { EncodedFrameConsumer } from "@livelink.base/rendering/streaming/EncodedFrameConsumer";
+import { FrameDecoder } from "@livelink.base/rendering/streaming/FrameDecoder";
 
 /**
  * A decoder that uses the WebCodecs API to decode video frames.
@@ -18,7 +19,7 @@ import { DecodedFrameConsumer } from "./DecodedFrameConsumer";
  *
  * @category Streaming
  */
-export class WebCodecsDecoder extends EncodedFrameConsumer {
+export class WebCodecsDecoder extends FrameDecoder<VideoFrame> {
     /**
      * Find a supported codec that can be decoded by the WebCodecs API.
      *
@@ -119,6 +120,19 @@ export class WebCodecsDecoder extends EncodedFrameConsumer {
     #video_decoder_config: VideoDecoderConfig | null = null;
 
     /**
+     * The codec and the frame dimensions the decoder was last asked for.
+     */
+    #codec: Enums.CodecType | null = null;
+    #frame_dimensions: Vec2i | null = null;
+
+    /**
+     * How many resizes were asked for, whether one is choosing its configuration, and the frames received meanwhile.
+     */
+    #resize_count: number = 0;
+    #is_resizing: boolean = false;
+    #held_frames: EncodedFrame[] = [];
+
+    /**
      * A flag to indicate if the first frame has been received.
      */
     #first_frame: boolean = true;
@@ -133,15 +147,6 @@ export class WebCodecsDecoder extends EncodedFrameConsumer {
      * A reference to the last decoded frame.
      */
     #last_frame: VideoFrame | null = null;
-
-    /**
-     * Create a new WebCodecsDecoder that will send the decoded frames to the given frame consumer.
-     *
-     * @param frame_consumer - The frame consumer that will receive the decoded frames
-     */
-    constructor({ decoded_frame_consumer }: { decoded_frame_consumer: DecodedFrameConsumer }) {
-        super({ decoded_frame_consumer });
-    }
 
     /**
      * Configure the decoder with the codec and frame dimensions.
@@ -171,6 +176,8 @@ export class WebCodecsDecoder extends EncodedFrameConsumer {
         });
 
         this.#first_frame = true;
+        this.#codec = codec;
+        this.#frame_dimensions = [frame_dimensions[0], frame_dimensions[1]];
         this.#video_decoder_config = supportedConfig;
         this.#decoder.configure(this.#video_decoder_config);
         console.debug("Codec configured", this.#video_decoder_config);
@@ -184,22 +191,45 @@ export class WebCodecsDecoder extends EncodedFrameConsumer {
      * @param params
      * @param params.frame_dimensions - The new frame dimensions
      */
-    override resize({ frame_dimensions }: { frame_dimensions: Vec2i }): void {
-        if (!this.#decoder || !this.#video_decoder_config) {
+    override async resize({ frame_dimensions }: { frame_dimensions: Vec2i }): Promise<void> {
+        if (!this.#decoder || !this.#codec || !this.#frame_dimensions) {
             return;
         }
 
-        if (
-            frame_dimensions[0] === this.#video_decoder_config.codedWidth &&
-            frame_dimensions[1] === this.#video_decoder_config.codedHeight
-        ) {
+        // A frame of no size, as a surface has before it is laid out, is none to decode.
+        if (frame_dimensions[0] <= 0 || frame_dimensions[1] <= 0) {
             return;
         }
 
-        this.#video_decoder_config.codedWidth = frame_dimensions[0];
-        this.#video_decoder_config.codedHeight = frame_dimensions[1];
-        this.#first_frame = true;
-        this.#decoder.configure(this.#video_decoder_config);
+        if (frame_dimensions[0] === this.#frame_dimensions[0] && frame_dimensions[1] === this.#frame_dimensions[1]) {
+            return;
+        }
+        this.#frame_dimensions = [frame_dimensions[0], frame_dimensions[1]];
+
+        // The configuration is chosen again for the new size: the codec string kept from another size may not
+        // decode this one, and configuring a decoder with what it does not support closes it. Frames wait meanwhile;
+        // of several resizes, the last one configures.
+        const resize = ++this.#resize_count;
+        this.#is_resizing = true;
+        const supportedConfig = await WebCodecsDecoder.#findSupportedConfig({ codec: this.#codec, frame_dimensions });
+        if (resize !== this.#resize_count) {
+            return;
+        }
+        this.#is_resizing = false;
+
+        if (supportedConfig) {
+            this.#first_frame = true;
+            this.#video_decoder_config = supportedConfig;
+            this.#decoder.configure(supportedConfig);
+        } else {
+            console.error("No supported configuration to decode frames of", frame_dimensions);
+        }
+
+        const held_frames = this.#held_frames;
+        this.#held_frames = [];
+        for (const encoded_frame of held_frames) {
+            this.consumeEncodedFrame({ encoded_frame });
+        }
     }
 
     /**
@@ -209,6 +239,10 @@ export class WebCodecsDecoder extends EncodedFrameConsumer {
         this.#last_frame?.close();
         this.#decoder?.close();
         this.#meta_data_map.clear();
+        // A resize still choosing its configuration is given up.
+        ++this.#resize_count;
+        this.#is_resizing = false;
+        this.#held_frames = [];
     }
 
     /**
@@ -218,6 +252,11 @@ export class WebCodecsDecoder extends EncodedFrameConsumer {
      * @param params.encoded_frame - The encoded frame
      */
     override consumeEncodedFrame({ encoded_frame }: { encoded_frame: EncodedFrame }): void {
+        if (this.#is_resizing) {
+            this.#held_frames.push(encoded_frame);
+            return;
+        }
+
         const chunk = new EncodedVideoChunk({
             timestamp: encoded_frame.meta_data.frame_counter,
             type: this.#first_frame ? "key" : "delta",
@@ -248,7 +287,7 @@ export class WebCodecsDecoder extends EncodedFrameConsumer {
             return;
         }
 
-        super._onFrameDecoded({
+        this._onFrameDecoded({
             decoded_frame: {
                 pixels: decoded_frame,
                 dimensions_in_pixels: [decoded_frame.displayWidth, decoded_frame.displayHeight],

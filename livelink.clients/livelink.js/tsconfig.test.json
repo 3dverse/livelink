@@ -1,7 +1,11 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "noEmit": true
+    "noEmit": true,
+    // The tests and vitest.config.ts run in Node. TypeScript 6 no longer includes the installed
+    // @types packages by default, so Node's are named. The build config (tsconfig.json) leaves them
+    // out: the sources run in browsers.
+    "types": ["node"]
   },
   "include": ["./sources", "./tests", "./vitest.config.ts"]
 }

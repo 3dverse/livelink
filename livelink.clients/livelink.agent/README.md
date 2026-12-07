@@ -479,6 +479,57 @@ client.end();
 
 Updates made through `updateComponent()` are batched and sent to the server automatically (30 updates/s, persisted once per second by default — tune with the `headless_client` option of the agent config).
 
+## Streaming and capturing images
+
+An agent joined with `is_headless: false` streams like any client: it sets the frame layout, configures the remote server with a codec, and hands the encoded frames to a consumer, an `EncodedFrameConsumer` of its own (to record or decode video) or the `ImageFrameConsumer`. With the `"image"` codec, the renderer renders only the frames requested, each a complete image in the format its capture names:
+
+```typescript
+import { ImageFrameConsumer, Livelink, Rect } from "@3dverse/livelink-agent";
+
+const livelink = await Livelink.join({ session, is_headless: false });
+
+// The renderer serves a client nothing, entity creation included, until it is configured:
+// size the frame and configure first.
+livelink.setFrameLayout({ viewports: [], size: [1280, 720] });
+await livelink.configureRemoteServer({ codec: "image" });
+const consumer = new ImageFrameConsumer({ livelink });
+await livelink.setEncodedFrameConsumer({ encoded_frame_consumer: consumer });
+livelink.startStreaming();
+
+const camera_entity = await livelink.scene.newEntity({
+  name: "capture-camera",
+  components: {
+    local_transform: { position: [0, 1.5, 4] },
+    camera: { renderGraphRef: "398ee642-030a-45e7-95df-7147f6c43392", dataJSON: {} }, // the default render graph
+    perspective_lens: {},
+  },
+  options: { delete_on_client_disconnection: true },
+});
+livelink.setFrameLayout({ viewports: [{ camera_entity, rect: new Rect({ width: 1280, height: 720 }) }] });
+
+await livelink.scene.waitForAssetsLoaded();
+const { image, image_format, meta_data } = await consumer.capture({ image_format: "png", timeout_ms: 30_000 });
+```
+
+A capture names its format, `"jpeg"` by default, and the filter its viewports are composed with:
+
+| `image_format` | The image |
+| --- | --- |
+| `"jpeg"`, `"png"` | 8 bits per channel, the values clamped to [0, 1], without alpha. |
+| `"exr"` | The frame's four channels as 32 bits floats, untouched: values out of [0, 1], infinities and NaNs included. |
+| `"exr_zip"` | The same under EXR's lossless ZIP compression: a smaller file, longer to encode. |
+
+`composite_filter` says how a viewport's render target is resampled into the image when their sizes differ: `"linear"`, the default, blends its texels, and `"nearest"` keeps their values exact, each one repeated. A viewport showing one render target of its graph (`render_target_index`), captured as `"exr"` with `"nearest"`, thus gives that target's exact values.
+
+The consumer sends one request at a time: a frame does not tell which request it answers, and the renderer merges the requests it has not answered yet. A request answers every capture waiting for the same format and filter when it is sent; the others wait for the next ones, so each capture resolves with an image of the format and filter it asked, rendered after it was requested.
+
+- An image frame is padded to multiples of 8 pixels only: a layout of such a size is captured as is. Video frames are padded to multiples of 32 (64 for H.265).
+- The renderer renders what it has: `waitForAssetsLoaded` waits until it reports no scene, request or payload (shaders, meshes, textures) loading. It has no timeout: race it against your own.
+- Captures of the same format and filter requested while a frame is on its way share the next one: they may resolve with the same image.
+- The lighting comes from the camera's render graph settings (`camera.dataJSON`: `gradient`, `atmosphere`, `reflectAtmosphere`, `ambientIntensity`...), not from the scene settings.
+- A viewport showing a render target of integers or of depth is only captured as an EXR, alone in the frame and at its target's size. The file then holds the target's own channels: `R`, `G`, `B`, `A` of unsigned 32 bits integers, as many as the target has, or a single `Z` of floats for depth. Any other capture of such a target, or of one of several samples, is refused: it rejects with the renderer's reason.
+- Disconnecting rejects the pending captures. This needs a renderer supporting image clients.
+
 ## Restarting an agent
 
 `agent.stop()` leaves every session and halts the watch loop, but the agent object stays usable: `agent.start()` attaches a fresh wave using the same config, and listeners added with `agent.addEventListener` survive the cycle. Starting an already-started agent throws.

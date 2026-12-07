@@ -1,12 +1,14 @@
 //------------------------------------------------------------------------------
-import type { Commands, Vec2 } from "@3dverse/livelink.core";
+import type { Vec2 } from "@3dverse/livelink.core";
 import { TypedEventTarget } from "@livelink.base/TypedEventTarget";
+import { Rect } from "@livelink.base/rendering/surfaces/Rect";
+import { RelativeRect } from "@livelink.base/rendering/surfaces/RelativeRect";
 
 //------------------------------------------------------------------------------
-import { Rect, RelativeRect } from "./Rect";
 import { Viewport } from "../camera/Viewport";
 import { RenderingSurfaceEvents, RenderingSurfaceResizedEvent } from "./RenderingSurfaceEvents";
-import { DecodedFrame } from "../streaming/EncodedFrameConsumer";
+import type { DecodedFrame } from "@livelink.base/rendering/streaming/DecodedFrame";
+import type { DecodedPixels } from "../streaming/RemoteFrameProxy";
 
 /**
  * Abstract class for rendering surfaces.
@@ -31,7 +33,7 @@ export abstract class RenderingSurfaceBase extends TypedEventTarget<RenderingSur
     /**
      *
      */
-    #last_draw_data: DecodedFrame | null = null;
+    #last_draw_data: DecodedFrame<DecodedPixels> | null = null;
 
     /**
      * Normalized dimensions and offset of the surface relative to the remote rendering surface.
@@ -112,7 +114,7 @@ export abstract class RenderingSurfaceBase extends TypedEventTarget<RenderingSur
      * @param params
      * @param params.decoded_frame - The frame to draw.
      */
-    drawFrame({ decoded_frame }: { decoded_frame: DecodedFrame }): void {
+    drawFrame({ decoded_frame }: { decoded_frame: DecodedFrame<DecodedPixels> }): void {
         this.#last_draw_data = decoded_frame;
         this._drawFrame({ decoded_frame });
     }
@@ -166,34 +168,6 @@ export abstract class RenderingSurfaceBase extends TypedEventTarget<RenderingSur
 
     /**
      * @internal
-     * Returns the viewport configurations for the current surface.
-     */
-    _getViewportConfigs({
-        width,
-        height,
-    }: {
-        width: number;
-        height: number;
-    }): Array<Commands.ViewportConfig & { z_index: number }> {
-        if (!this.isValid()) {
-            throw new Error("Invalid config");
-        }
-
-        const offset_in_remote_surface = [this.relative_rect.left * width, this.relative_rect.top * height];
-
-        return this.viewports.map(viewport => ({
-            camera_rtid: viewport.camera_projection!.camera_entity.rtid,
-            left: (offset_in_remote_surface[0] + viewport.relative_rect.left * this.width) / width,
-            top: (offset_in_remote_surface[1] + viewport.relative_rect.top * this.height) / height,
-            width: viewport.width / width,
-            height: viewport.height / height,
-            render_target_index: viewport.render_target_index,
-            z_index: viewport.z_index,
-        }));
-    }
-
-    /**
-     * @internal
      *
      * Called when the scale of the surface is updated.
      */
@@ -207,7 +181,7 @@ export abstract class RenderingSurfaceBase extends TypedEventTarget<RenderingSur
      * @param params
      * @param params.decoded_frame - The frame to draw.
      */
-    protected abstract _drawFrame({ decoded_frame }: { decoded_frame: DecodedFrame }): void;
+    protected abstract _drawFrame({ decoded_frame }: { decoded_frame: DecodedFrame<DecodedPixels> }): void;
 
     /**
      * Checks if the last drawn frame's pixels have been closed.

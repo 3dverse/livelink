@@ -50,7 +50,7 @@ object, and the one that answers the third is thin wiring:
 | How does an event drive entities? | **EventMapping** → **IngestionPipeline** | a plain object: selection + `entities` + `updates`                                        |
 | Which scene(s)/session(s)?        | **Agent** + **SceneIngestion**           | the `Agent`'s mode: one session (`join-or-start`) … all sessions (`join-all` + watch)     |
 
-[README.md](./README.md#usage) shows the three wired together.
+The Usage section of the README shows the three wired together.
 
 ## `ingest` is the entry point
 

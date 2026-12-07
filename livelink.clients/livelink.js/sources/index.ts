@@ -15,7 +15,8 @@ export * from "@livelink.base/scene/ScriptEvents";
 export * from "./Livelink";
 
 // The browser SDK ships its own Client subclass (resolving entities as the proxied browser Entity).
-export { Client, type CursorData } from "./session/Client";
+export { Client } from "./session/Client";
+export * from "@livelink.base/session/CursorData";
 
 // The browser SDK ships its own Session subclass (adding client metadata updates).
 export type { SessionSelector } from "@livelink.base/session/Session";
@@ -28,7 +29,9 @@ export { TO_REMOVE__ViewportsAddedEvent, ClientJoinedEvent, ClientLeftEvent } fr
 export type { SessionEvents } from "./session/SessionEvents";
 
 // The browser SDK ships its own proxied entity & scene, overriding the headless.
-export { Entity, type Transform, type Aabb } from "./scene/Entity";
+export { Entity } from "./scene/Entity";
+export * from "@livelink.base/scene/Transform";
+export * from "@livelink.base/scene/Aabb";
 
 // The browser SDK augments the shared scene event map (proxied-Entity event payloads).
 export { EntitiesDeletedEvent, SceneSettingsUpdatedEvent } from "@livelink.base/scene/SceneEvents";
@@ -43,19 +46,37 @@ export * from "./rendering/camera/ViewportEvents";
 export * from "./rendering/camera/CameraController";
 export * from "./rendering/camera/CameraControllerPreset";
 export * as CameraControllerPresets from "./rendering/camera/CameraControllerPresets";
+export type { Ray, ProjectionViewport } from "@livelink.base/rendering/camera/CameraProjection";
 export * from "./rendering/camera/CameraProjection";
 
-export * from "./rendering/streaming/FrameMetaData";
+export * from "@livelink.base/rendering/streaming/FrameMetaData";
+export * from "@livelink.base/rendering/streaming/EncodedFrame";
+export * from "@livelink.base/rendering/streaming/EncodedFrameConsumer";
+export * from "@livelink.base/rendering/streaming/DecodedFrame";
+export * from "@livelink.base/rendering/streaming/DecodedFrameConsumer";
+export * from "@livelink.base/rendering/streaming/FrameDecoder";
+export * from "@livelink.base/rendering/streaming/RawFrame";
+export * from "@livelink.base/rendering/streaming/ImageCodec";
+export * from "@livelink.base/rendering/streaming/ImageFormat";
+export * from "@livelink.base/rendering/streaming/CapturedFrame";
+export * from "@livelink.base/rendering/streaming/ImageFrameConsumer";
+export * from "@livelink.base/rendering/streaming/FrameViewport";
+export * from "@livelink.base/rendering/streaming/FrameLayout";
+export * from "@livelink.base/audio/AudioPacket";
+export * from "@livelink.base/audio/AudioConsumer";
 export * from "./rendering/streaming/SoftwareDecoder";
 export * from "./rendering/streaming/WebCodecsDecoder";
-export * from "./rendering/streaming/EncodedFrameConsumer";
-export * from "./rendering/streaming/DecodedFrameConsumer";
+export type { DecodedPixels } from "./rendering/streaming/RemoteFrameProxy";
 
 export * from "./rendering/contexts/Context2D";
 export * from "./rendering/contexts/ContextWebGL";
 export * from "./rendering/contexts/ContextProvider";
 
-export * from "./rendering/surfaces/Rect";
+export * from "@livelink.base/rendering/surfaces/Rect";
+export * from "@livelink.base/rendering/surfaces/RelativeRect";
+export * from "./rendering/surfaces/relativeRectFromDomElements";
+export * from "./rendering/surfaces/InvalidSizeError";
+export * from "./rendering/surfaces/OutOfBoundsError";
 export * from "./rendering/surfaces/VirtualSurface";
 export * from "./rendering/surfaces/RenderingSurface";
 export * from "./rendering/surfaces/OffscreenSurface";
@@ -66,7 +87,7 @@ export * from "./rendering/surfaces/RenderingSurfaceEvents";
 export * from "./inputs/Mouse";
 export * from "./inputs/Keyboard";
 export * from "./inputs/GamepadsRegistry";
-export * from "./inputs/GamepadInputRelay";
+export * from "@livelink.base/inputs/GamepadInputRelay";
 
 export * as Maths from "threejs-math";
 

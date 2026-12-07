@@ -3,14 +3,13 @@ import { Session as SessionBase } from "@livelink.base/session/Session";
 import type { SessionEvents } from "./SessionEvents";
 import { LivelinkInstance } from "@livelink.base/LivelinkInstance";
 import { ClientInfo } from "@livelink.base/session/ClientInfo";
-import { Events, UUID } from "@3dverse/livelink.core";
+import { UUID } from "@3dverse/livelink.core";
 import { Client } from "./Client";
 
 /**
  * The browser SDK ships its own Session subclass, overriding the shared headless session:
- * clients are resolved as the browser {@link Client} (which adds camera/viewer metadata), the
- * client metadata carried by the video frames is dispatched to them, and the event map is extended
- * with the (deprecated) viewport event.
+ * clients are resolved as the browser {@link Client}, whose entities are the browser ones, and the
+ * event map is extended with the (deprecated) viewport event.
  *
  * ### Events {@link SessionEvents}
  *
@@ -64,27 +63,5 @@ export class Session extends SessionBase<Client> {
             client_info,
             session_id,
         });
-    }
-
-    /**
-     * @internal
-     *
-     * Dispatch the client metadata that came with a video frame to the clients it describes. Only
-     * a streaming SDK receives frames, which is why this — and the state it feeds on
-     * {@link Client} — lives here rather than on the shared base session.
-     *
-     * Called on every received frame (30–60 fps), so the client lookup must stay O(1).
-     */
-    _updateClients({ client_data }: { client_data: Array<Events.ClientMetaData> }): void {
-        for (const client_meta_data of client_data) {
-            const client_id = client_meta_data.client_id;
-
-            const client = this.getClient({ client_id });
-            if (client) {
-                client._updateFromClientMetaData({ client_meta_data });
-            } else {
-                console.warn("Received metadata for unknown client", client_id);
-            }
-        }
     }
 }
