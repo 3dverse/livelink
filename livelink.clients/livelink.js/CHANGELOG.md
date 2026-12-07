@@ -1,5 +1,11 @@
 # @3dverse/livelink
 
+## 0.8.75
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
 ## 0.8.74
 
 ### Patch Changes

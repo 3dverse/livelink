@@ -1,5 +1,11 @@
 # @3dverse/livelink-agent
 
+## 0.5.12
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
 ## 0.5.11
 
 ### Patch Changes
