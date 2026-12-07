@@ -1,5 +1,29 @@
 # @3dverse/livelink
 
+## 0.9.0
+
+### Minor Changes
+
+- feat!: move Rect and RelativeRect to livelink.base
+- feat!: move the encoded and decoded frames and their meta data to livelink.base
+- feat!: start sessions and run the update loop from livelink.base
+
+### Patch Changes
+
+- feat: send input state and cast screen space rays from any client
+- feat(livelink.base): hold a decoded frame's pixels in main memory, and pack views into one frame
+- feat: run the stream in livelink.base, from a frame layout
+- feat(livelink.base): drive a gamepad from any client
+- feat: name the image format in each capture
+- fix(livelink.js): typecheck the tests with Node's types
+- feat: keep the clients' metadata in livelink.base, from any client
+- feat: capture images of a session, from any client
+- fix(livelink.js): choose the decoder's configuration again on resize
+- feat: hand the streamed audio to an audio consumer, from any client
+- feat(livelink.base): project a camera into its frames from any client
+- feat(livelink.base): add reloadShaders
+- refactor(livelink.base): move the entity transforms from livelink.js
+
 ## 0.8.74
 
 ### Patch Changes

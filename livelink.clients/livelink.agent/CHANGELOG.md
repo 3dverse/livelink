@@ -1,5 +1,27 @@
 # @3dverse/livelink-agent
 
+## 0.6.0
+
+### Minor Changes
+
+- feat!: start sessions and run the update loop from livelink.base
+
+### Patch Changes
+
+- feat(livelink.base): hold a decoded frame's pixels in main memory, and pack views into one frame
+- feat: run the stream in livelink.base, from a frame layout
+- feat(livelink.base): drive a gamepad from any client
+- feat: name the image format in each capture
+- feat: keep the clients' metadata in livelink.base, from any client
+- feat: capture images of a session, from any client
+- feat: hand the streamed audio to an audio consumer, from any client
+- feat: reject a capture the renderer refuses
+- docs(livelink.agent): drop the link to the README from ARCHITECTURE.md
+- feat(livelink.base): project a camera into its frames from any client
+- feat(livelink.base): add reloadShaders
+- refactor(livelink.base): move the inactivity helper from the agent
+- refactor(livelink.base): move the entity transforms from livelink.js
+
 ## 0.5.11
 
 ### Patch Changes
