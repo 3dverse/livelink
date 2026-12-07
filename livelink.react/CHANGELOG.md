@@ -1,5 +1,31 @@
 # @3dverse/livelink-react
 
+## 0.3.0
+
+### Minor Changes
+
+- feat!: move Rect and RelativeRect to livelink.base
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @3dverse/livelink@0.9.0
+
 ## 0.2.70
 
 ### Patch Changes

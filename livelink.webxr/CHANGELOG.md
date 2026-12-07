@@ -1,5 +1,33 @@
 # @3dverse/livelink-webxr
 
+## 0.8.5
+
+### Patch Changes
+
+- perf(livelink.webxr): write each camera's scaled position in one update
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @3dverse/livelink@0.9.0
+  - @3dverse/livelink-react@0.3.0
+  - @3dverse/livelink-react-ui@0.3.31
+
 ## 0.8.4
 
 ### Patch Changes
