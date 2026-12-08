@@ -523,6 +523,8 @@ A capture names its format, `"jpeg"` by default, and the filter its viewports ar
 
 `keeps_alpha: true` keeps the frame's alpha: a `"png"` then holds four channels, see-through where the frame is, as where the camera draws no background (`displayBackground: false` in its `dataJSON`, with the default render graph). A `"jpeg"` holds no alpha, and such a capture is refused. An `"exr"` holds the frame's alpha either way, its colors left multiplied by it.
 
+A camera drawing no background meters its exposure on the scene alone: under a bright sky, the scene then shows brighter than with the sky in the frame. To keep it as it is, turn the auto exposure off and set the exposure (`autoExposure: false`, with `aperture`, `shutterSpeed` and `sensitivity`, in the camera's `dataJSON`).
+
 The consumer sends one request at a time: a frame does not tell which request it answers, and the renderer merges the requests it has not answered yet. A request answers every capture waiting which asks the same of its frame when it is sent; the others wait for the next ones, so each capture resolves with an image as it asked, rendered after it was requested.
 
 - An image frame is padded to multiples of 8 pixels only: a layout of such a size is captured as is. Video frames are padded to multiples of 32 (64 for H.265).
