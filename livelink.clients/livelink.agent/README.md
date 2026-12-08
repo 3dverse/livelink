@@ -513,19 +513,21 @@ const { image, image_format, meta_data } = await consumer.capture({ image_format
 
 A capture names its format, `"jpeg"` by default, and the filter its viewports are composed with:
 
-| `image_format` | The image |
-| --- | --- |
-| `"jpeg"`, `"png"` | 8 bits per channel, the values clamped to [0, 1], without alpha. |
-| `"exr"` | The frame's four channels as 32 bits floats, untouched: values out of [0, 1], infinities and NaNs included. |
-| `"exr_zip"` | The same under EXR's lossless ZIP compression: a smaller file, longer to encode. |
+| `image_format`    | The image                                                                                                   |
+| ----------------- | ----------------------------------------------------------------------------------------------------------- |
+| `"jpeg"`, `"png"` | 8 bits per channel, the values clamped to [0, 1], without alpha unless the capture keeps it.                |
+| `"exr"`           | The frame's four channels as 32 bits floats, untouched: values out of [0, 1], infinities and NaNs included. |
+| `"exr_zip"`       | The same under EXR's lossless ZIP compression: a smaller file, longer to encode.                            |
 
 `composite_filter` says how a viewport's render target is resampled into the image when their sizes differ: `"linear"`, the default, blends its texels, and `"nearest"` keeps their values exact, each one repeated. A viewport showing one render target of its graph (`render_target_index`), captured as `"exr"` with `"nearest"`, thus gives that target's exact values.
 
-The consumer sends one request at a time: a frame does not tell which request it answers, and the renderer merges the requests it has not answered yet. A request answers every capture waiting for the same format and filter when it is sent; the others wait for the next ones, so each capture resolves with an image of the format and filter it asked, rendered after it was requested.
+`keeps_alpha: true` keeps the frame's alpha: a `"png"` then holds four channels, see-through where the frame is, as where the camera draws no background (`displayBackground: false` in its `dataJSON`, with the default render graph). A `"jpeg"` holds no alpha, and such a capture is refused. An `"exr"` holds the frame's alpha either way, its colors left multiplied by it.
+
+The consumer sends one request at a time: a frame does not tell which request it answers, and the renderer merges the requests it has not answered yet. A request answers every capture waiting which asks the same of its frame when it is sent; the others wait for the next ones, so each capture resolves with an image as it asked, rendered after it was requested.
 
 - An image frame is padded to multiples of 8 pixels only: a layout of such a size is captured as is. Video frames are padded to multiples of 32 (64 for H.265).
 - The renderer renders what it has: `waitForAssetsLoaded` waits until it reports no scene, request or payload (shaders, meshes, textures) loading. It has no timeout: race it against your own.
-- Captures of the same format and filter requested while a frame is on its way share the next one: they may resolve with the same image.
+- Captures asking the same of their frame requested while a frame is on its way share the next one: they may resolve with the same image.
 - The lighting comes from the camera's render graph settings (`camera.dataJSON`: `gradient`, `atmosphere`, `reflectAtmosphere`, `ambientIntensity`...), not from the scene settings.
 - A viewport showing a render target of integers or of depth is only captured as an EXR, alone in the frame and at its target's size. The file then holds the target's own channels: `R`, `G`, `B`, `A` of unsigned 32 bits integers, as many as the target has, or a single `Z` of floats for depth. Any other capture of such a target, or of one of several samples, is refused: it rejects with the renderer's reason.
 - Disconnecting rejects the pending captures. This needs a renderer supporting image clients.

@@ -7,6 +7,11 @@ import type { Commands, Enums } from "@3dverse/livelink.core";
  * floats, untouched: values out of [0, 1], infinities and NaNs included. `"exr_zip"` is the same
  * under EXR's lossless ZIP compression: a smaller file, longer to encode.
  *
+ * A capture keeping the alpha (`keeps_alpha`) gives a `"png"` of four channels, see-through where
+ * the frame is: where a camera draws no background, with a render graph leaving an alpha of 0
+ * there. A `"jpeg"` holds no alpha: such a capture is refused. An `"exr"` holds the frame's alpha
+ * either way, its colors left multiplied by it.
+ *
  * A viewport showing a render target of integers or of depth is only captured as an EXR, alone in
  * the frame and at its target's size. The file then holds the target's own channels: `R`, `G`,
  * `B`, `A` of unsigned 32 bits integers, as many as the target has, or a single `Z` of floats for
@@ -25,8 +30,8 @@ export type ImageFormat = Enums.ImageFormat;
 export type CompositeFilter = Enums.CompositeFilter;
 
 /**
- * What a capture asks of its frame: the format of the image and the filter its viewports are
- * composed with.
+ * What a capture asks of its frame: the format of the image, the filter its viewports are
+ * composed with, and whether the image keeps the frame's alpha.
  *
  * @category Streaming
  */

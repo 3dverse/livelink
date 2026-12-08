@@ -65,7 +65,7 @@ describe("ImageFrameConsumer", () => {
 
     it("requests a frame and resolves with a copy of its bytes, in the format requested", async () => {
         const capture = consumer.capture({ image_format: "png" });
-        expect(requested).toEqual([{ image_format: "png", composite_filter: "linear" }]);
+        expect(requested).toEqual([{ image_format: "png", composite_filter: "linear", keeps_alpha: false }]);
 
         deliver({ bytes: [1, 2, 3] });
 
@@ -85,8 +85,8 @@ describe("ImageFrameConsumer", () => {
 
         await expect(refused).rejects.toThrow("The renderer refused the capture. A target of depth.");
         expect(requested).toEqual([
-            { image_format: "png", composite_filter: "linear" },
-            { image_format: "exr", composite_filter: "linear" },
+            { image_format: "png", composite_filter: "linear", keeps_alpha: false },
+            { image_format: "exr", composite_filter: "linear", keeps_alpha: false },
         ]);
 
         deliver({ bytes: [1, 2, 3] });
@@ -96,7 +96,7 @@ describe("ImageFrameConsumer", () => {
     it("requests jpeg images composed linearly by default", async () => {
         void consumer.capture();
 
-        expect(requested).toEqual([{ image_format: "jpeg", composite_filter: "linear" }]);
+        expect(requested).toEqual([{ image_format: "jpeg", composite_filter: "linear", keeps_alpha: false }]);
     });
 
     it("sends a request only once the previous one is answered", async () => {
@@ -122,11 +122,11 @@ describe("ImageFrameConsumer", () => {
 
         deliver({ bytes: [1] });
         await first;
-        expect(requested.slice(1)).toEqual([{ image_format: "jpeg", composite_filter: "linear" }]);
+        expect(requested.slice(1)).toEqual([{ image_format: "jpeg", composite_filter: "linear", keeps_alpha: false }]);
 
         deliver({ bytes: [2] });
         expect(await jpeg).toBe(await jpeg_again);
-        expect(requested.slice(2)).toEqual([{ image_format: "png", composite_filter: "linear" }]);
+        expect(requested.slice(2)).toEqual([{ image_format: "png", composite_filter: "linear", keeps_alpha: false }]);
 
         deliver({ bytes: [3] });
         expect(await imageOf(png)).toEqual([3]);
@@ -140,11 +140,25 @@ describe("ImageFrameConsumer", () => {
         deliver({ bytes: [1] });
 
         expect(await imageOf(nearest)).toEqual([1]);
-        expect(requested[1]).toEqual({ image_format: "jpeg", composite_filter: "linear" });
+        expect(requested[1]).toEqual({ image_format: "jpeg", composite_filter: "linear", keeps_alpha: false });
 
         deliver({ bytes: [2] });
 
         expect(await imageOf(linear)).toEqual([2]);
+    });
+
+    it("does not answer a capture keeping the alpha with a frame which does not", async () => {
+        const opaque = consumer.capture({ image_format: "png" });
+        const see_through = consumer.capture({ image_format: "png", keeps_alpha: true });
+
+        deliver({ bytes: [1] });
+
+        expect(await imageOf(opaque)).toEqual([1]);
+        expect(requested[1]).toEqual({ image_format: "png", composite_filter: "linear", keeps_alpha: true });
+
+        deliver({ bytes: [2] });
+
+        expect(await imageOf(see_through)).toEqual([2]);
     });
 
     it("ignores frames nobody waits for", async () => {
@@ -221,7 +235,7 @@ describe("ImageFrameConsumer", () => {
         await vi.advanceTimersByTimeAsync(1000);
         await timed_out;
 
-        expect(requested[1]).toEqual({ image_format: "png", composite_filter: "linear" });
+        expect(requested[1]).toEqual({ image_format: "png", composite_filter: "linear", keeps_alpha: false });
         deliver({ bytes: [3] });
         deliver({ bytes: [4] });
         expect(await imageOf(next)).toEqual([4]);
