@@ -441,7 +441,10 @@ export function createServer({ sessions, version }: { sessions: SessionRegistry;
                     .describe(
                         "Whether the image keeps the frame's alpha, to get the scene on a see-through background: " +
                             "set displayBackground to false in the dataJSON of the camera first, or every pixel is " +
-                            "opaque. For a session joined with image_format png only.",
+                            "opaque. The camera then exposes for the scene without its background, which " +
+                            "may show it brighter: set autoExposure to false in the same dataJSON, with " +
+                            "aperture, shutterSpeed and sensitivity, to keep it as it is. For a session " +
+                            "joined with image_format png only.",
                     ),
             },
             annotations: { readOnlyHint: true, openWorldHint: true },
