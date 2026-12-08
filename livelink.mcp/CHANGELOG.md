@@ -1,5 +1,11 @@
 # @3dverse/livelink-mcp
 
+## 0.1.3
+
+### Patch Changes
+
+- docs: say how a camera drawing no background exposes
+
 ## 0.1.2
 
 ### Patch Changes

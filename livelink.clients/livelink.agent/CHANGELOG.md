@@ -1,5 +1,12 @@
 # @3dverse/livelink-agent
 
+## 0.6.2
+
+### Patch Changes
+
+- fix(livelink.agent): declare gl-matrix, which the livelink.base sources import
+- docs: say how a camera drawing no background exposes
+
 ## 0.6.1
 
 ### Patch Changes
