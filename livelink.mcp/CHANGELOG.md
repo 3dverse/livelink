@@ -1,5 +1,12 @@
 # @3dverse/livelink-mcp
 
+## 0.1.2
+
+### Patch Changes
+
+- feat(livelink.mcp): capture images with alpha on request
+- feat: let a capture keep the alpha of its frame
+
 ## 0.1.1
 
 ### Patch Changes
