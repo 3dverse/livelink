@@ -69,6 +69,7 @@
         "ajv": "^8.17.1",
         "esbuild": "^0.28.0",
         "eslint": "^10.4.0",
+        "gl-matrix": "^3.4.4",
         "globals": "^17.6.0",
         "mqtt": "^5.3.6",
         "node-opcua-client": "^2.175.0",
