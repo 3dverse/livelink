@@ -133,10 +133,24 @@ export class ClientFrame {
     /**
      * Render the frame and receive it as an image. Captures run one at a time.
      *
-     * @rejects If the frame does not arrive within `timeout_ms`.
+     * @param params
+     * @param params.keeps_alpha Whether the image keeps the frame's alpha, which only a PNG holds.
+     * @param params.timeout_ms How long to wait for the frame.
+     *
+     * @rejects If the image is to keep the alpha and the client captures JPEG images, or if the
+     * frame does not arrive within `timeout_ms`.
      */
-    capture({ timeout_ms }: { timeout_ms: number }): Promise<CapturedFrame> {
-        const frame = this.#queue.then(() => this.#consumer.capture({ image_format: this.#image_format, timeout_ms }));
+    async capture({ keeps_alpha, timeout_ms }: { keeps_alpha: boolean; timeout_ms: number }): Promise<CapturedFrame> {
+        if (keeps_alpha && this.#image_format !== "png") {
+            throw new Error(
+                "A JPEG holds no alpha, and this session captures JPEG images. " +
+                    'Leave it and join it again with image_format "png" to capture with alpha.',
+            );
+        }
+
+        const frame = this.#queue.then(() =>
+            this.#consumer.capture({ image_format: this.#image_format, keeps_alpha, timeout_ms }),
+        );
         this.#queue = frame.catch(() => {});
         return frame;
     }

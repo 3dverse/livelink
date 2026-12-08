@@ -433,11 +433,21 @@ export function createServer({ sessions, version }: { sessions: SessionRegistry;
                 "asked, JPEG by default. Waits for the scene's " +
                 "assets to load first, within the deadline, and says whether they had. Answers the image, then the " +
                 "frame's number and the camera's pose.",
-            inputSchema: { session_id },
+            inputSchema: {
+                session_id,
+                alpha: z
+                    .boolean()
+                    .default(false)
+                    .describe(
+                        "Whether the image keeps the frame's alpha, to get the scene on a see-through background: " +
+                            "set displayBackground to false in the dataJSON of the camera first, or every pixel is " +
+                            "opaque. For a session joined with image_format png only.",
+                    ),
+            },
             annotations: { readOnlyHint: true, openWorldHint: true },
         },
-        async ({ session_id }) => {
-            const { frame, camera_entity, assets_loaded } = await sessions.capture({ session_id });
+        async ({ session_id, alpha }) => {
+            const { frame, camera_entity, assets_loaded } = await sessions.capture({ session_id, keeps_alpha: alpha });
             const { position, orientation } = camera_entity.global_transform;
             return {
                 content: [
