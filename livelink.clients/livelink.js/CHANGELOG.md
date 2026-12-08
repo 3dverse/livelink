@@ -1,5 +1,15 @@
 # @3dverse/livelink
 
+## 0.9.1
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
+  - feat: let a capture keep the alpha of its frame
+
+- feat: let a capture keep the alpha of its frame
+
 ## 0.9.0
 
 ### Minor Changes
