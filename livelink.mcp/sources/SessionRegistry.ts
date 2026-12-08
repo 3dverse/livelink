@@ -174,7 +174,7 @@ export class SessionRegistry {
      * Capture the frame of a joined session, once the scene's assets are loaded or the deadline
      * passed. Captures of a session run one at a time.
      */
-    async capture({ session_id }: { session_id: UUID }): Promise<Capture> {
+    async capture({ session_id, keeps_alpha }: { session_id: UUID; keeps_alpha: boolean }): Promise<Capture> {
         const record = this.#records.get(session_id);
         if (!record) {
             throw notJoined({ session_id });
@@ -185,7 +185,7 @@ export class SessionRegistry {
             ms: this.#timeout_ms,
             what: "Loading the assets",
         }).catch(() => false);
-        const frame = await record.frame.capture({ timeout_ms: this.#timeout_ms });
+        const frame = await record.frame.capture({ keeps_alpha, timeout_ms: this.#timeout_ms });
         return { frame, camera_entity: record.frame.camera_entity, assets_loaded };
     }
 

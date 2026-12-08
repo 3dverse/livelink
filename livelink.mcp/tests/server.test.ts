@@ -552,6 +552,41 @@ describe("the client's frame", () => {
         expect(result.content[0]).toMatchObject({ type: "image", mimeType: "image/png" });
     });
 
+    it("captures a PNG keeping the alpha when asked", async () => {
+        const livelink = new FakeLivelink(new FakeScene());
+        const { call, callJson } = await makeHarness({ livelink });
+        await callJson("start_session", { scene_id: SCENE_ID, image_format: "png" });
+
+        const result = await call("capture_image", { session_id: SESSION_ID, alpha: true });
+
+        expect(result.isError).toBeFalsy();
+        expect(livelink.requestFrame).toHaveBeenCalledWith(
+            expect.objectContaining({ image_format: "png", keeps_alpha: true }),
+        );
+    });
+
+    it("keeps no alpha unless asked", async () => {
+        const livelink = new FakeLivelink(new FakeScene());
+        const { call, callJson } = await makeHarness({ livelink });
+        await callJson("start_session", { scene_id: SCENE_ID, image_format: "png" });
+
+        await call("capture_image", { session_id: SESSION_ID });
+
+        expect(livelink.requestFrame).toHaveBeenCalledWith(expect.objectContaining({ keeps_alpha: false }));
+    });
+
+    it("refuses a capture keeping the alpha on a session capturing JPEG images", async () => {
+        const livelink = new FakeLivelink(new FakeScene());
+        const { call, callJson } = await makeHarness({ livelink });
+        await callJson("join_session", { session_id: SESSION_ID });
+
+        const result = await call("capture_image", { session_id: SESSION_ID, alpha: true });
+
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain("A JPEG holds no alpha");
+        expect(livelink.requestFrame).not.toHaveBeenCalled();
+    });
+
     it("captures anyway when the assets do not finish loading, and says so", async () => {
         const scene = new FakeScene();
         scene.assets_loaded = new Promise(() => {});

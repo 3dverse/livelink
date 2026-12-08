@@ -151,7 +151,7 @@ describe("an agent capturing images", () => {
         const capture = consumer.capture();
         await vi.waitFor(() => expect(FakeCore.instance.captureFrame).toHaveBeenCalledTimes(1));
         expect(FakeCore.instance.captureFrame).toHaveBeenCalledWith({
-            frame_capture: { image_format: "jpeg", composite_filter: "linear" },
+            frame_capture: { image_format: "jpeg", composite_filter: "linear", keeps_alpha: false },
         });
         FakeCore.instance.deliverFrame({ bytes: [0xff, 0xd8] });
 

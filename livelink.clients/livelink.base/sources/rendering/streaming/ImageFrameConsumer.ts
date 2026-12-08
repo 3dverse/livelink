@@ -69,7 +69,7 @@ function refusalOf(image: Uint8Array): string | null {
  *
  * Frames do not tell which request they answer, and the renderer merges the requests it has not
  * answered yet: the consumer sends a request only once the previous one is answered. A request
- * answers every capture waiting for the same format and filter when it is sent; the others wait
+ * answers every capture waiting which asks the same of its frame when it is sent; the others wait
  * for the next ones. After a capture timed out, the next frame may be its late one: it is dropped,
  * and the request waiting sent again.
  *
@@ -186,6 +186,8 @@ export class ImageFrameConsumer extends EncodedFrameConsumer {
      * @param params.image_format The format of the image. `"jpeg"` by default.
      * @param params.composite_filter How the viewports' render targets are resampled into the
      * image when their sizes differ. `"linear"` by default; `"nearest"` keeps their values exact.
+     * @param params.keeps_alpha Whether the image keeps the frame's alpha, for a `"png"`
+     * see-through where a camera draws no background. `false` by default.
      * @param params.timeout_ms How long to wait for the frame. 30 seconds by default.
      *
      * @rejects If the consumer is not configured, if the frame cannot be requested, if it does not
@@ -195,6 +197,7 @@ export class ImageFrameConsumer extends EncodedFrameConsumer {
     async capture({
         image_format = "jpeg",
         composite_filter = "linear",
+        keeps_alpha = false,
         timeout_ms = 30_000,
     }: Partial<FrameCapture> & { timeout_ms?: number } = {}): Promise<CapturedFrame> {
         if (!this.#is_configured) {
@@ -203,7 +206,7 @@ export class ImageFrameConsumer extends EncodedFrameConsumer {
 
         return new Promise<CapturedFrame>((resolve, reject) => {
             const pending: PendingCapture = {
-                frame_capture: { image_format, composite_filter },
+                frame_capture: { image_format, composite_filter, keeps_alpha },
                 resolve,
                 reject,
                 timeout: setTimeout(() => {
@@ -218,8 +221,8 @@ export class ImageFrameConsumer extends EncodedFrameConsumer {
     }
 
     /**
-     * Send the request of the oldest capture queued, for every capture queued with the same format
-     * and filter, unless a request waits for its frame.
+     * Send the request of the oldest capture queued, for every capture queued asking the same of
+     * its frame, unless a request waits for its frame.
      */
     #sendNext(): void {
         const [oldest] = this.#queued;
@@ -232,7 +235,8 @@ export class ImageFrameConsumer extends EncodedFrameConsumer {
         for (const pending of this.#queued) {
             if (
                 pending.frame_capture.image_format === frame_capture.image_format &&
-                pending.frame_capture.composite_filter === frame_capture.composite_filter
+                pending.frame_capture.composite_filter === frame_capture.composite_filter &&
+                pending.frame_capture.keeps_alpha === frame_capture.keeps_alpha
             ) {
                 this.#queued.delete(pending);
                 captures.add(pending);

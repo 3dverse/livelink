@@ -363,13 +363,21 @@ describe("streaming", () => {
         await livelink.requestFrame();
 
         expect(core.calls).toEqual(["captureFrame"]);
-        expect(core.frame_captures).toEqual([{ image_format: "jpeg", composite_filter: "linear" }]);
+        expect(core.frame_captures).toEqual([{ image_format: "jpeg", composite_filter: "linear", keeps_alpha: false }]);
     });
 
     it("requests a frame in the format and with the filter asked", async () => {
         await livelink.requestFrame({ image_format: "exr_zip", composite_filter: "nearest" });
 
-        expect(core.frame_captures).toEqual([{ image_format: "exr_zip", composite_filter: "nearest" }]);
+        expect(core.frame_captures).toEqual([
+            { image_format: "exr_zip", composite_filter: "nearest", keeps_alpha: false },
+        ]);
+    });
+
+    it("requests a frame keeping its alpha", async () => {
+        await livelink.requestFrame({ image_format: "png", keeps_alpha: true });
+
+        expect(core.frame_captures).toEqual([{ image_format: "png", composite_filter: "linear", keeps_alpha: true }]);
     });
 
     it("sends the pending entity and scene settings changes before requesting the frame", async () => {

@@ -607,15 +607,17 @@ export abstract class LivelinkBase<
      * @param params.image_format The format of the image. `"jpeg"` by default.
      * @param params.composite_filter How the viewports' render targets are resampled into the
      * image when their sizes differ. `"linear"` by default; `"nearest"` keeps their values exact.
+     * @param params.keeps_alpha Whether the image keeps the frame's alpha. `false` by default.
      *
      * @returns A promise resolved once the frame is requested.
      */
     async requestFrame({
         image_format = "jpeg",
         composite_filter = "linear",
+        keeps_alpha = false,
     }: Partial<FrameCapture> = {}): Promise<void> {
         await Promise.all([this.#sendEntityUpdates(), this.#sendSceneSettingsUpdates()]);
-        this.#stream.requestFrame({ frame_capture: { image_format, composite_filter } });
+        this.#stream.requestFrame({ frame_capture: { image_format, composite_filter, keeps_alpha } });
     }
 
     /**
