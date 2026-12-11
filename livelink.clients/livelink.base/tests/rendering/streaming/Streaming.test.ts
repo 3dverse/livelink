@@ -30,6 +30,8 @@ class FakeCore extends EventTarget {
     viewport_configs: Array<Array<Commands.ViewportConfig>> = [];
     frame_captures: Array<Commands.FrameCapture> = [];
     shader_reloads: Array<Commands.ReloadShadersData> = [];
+    transient_assets: Array<Queries.CreateTransientAssetsQuery> = [];
+    transient_asset_results: Array<Queries.TransientAssetResult> = [];
     calls: Array<string> = [];
 
     constructor() {
@@ -69,6 +71,14 @@ class FakeCore extends EventTarget {
     reloadShaders(reload: Commands.ReloadShadersData): void {
         this.calls.push("reloadShaders");
         this.shader_reloads.push(reload);
+    }
+
+    async createTransientAssets(
+        query: Queries.CreateTransientAssetsQuery,
+    ): Promise<Array<Queries.TransientAssetResult>> {
+        this.calls.push("createTransientAssets");
+        this.transient_assets.push(query);
+        return this.transient_asset_results;
     }
 
     // As the core does, the updates are sent once the editor connection is awaited: a tick later.
@@ -350,6 +360,23 @@ describe("streaming", () => {
 
         expect(core.calls).toEqual(["reloadShaders"]);
         expect(core.shader_reloads).toEqual([{ shaders }]);
+    });
+
+    it("has the renderer create the transient assets given and answers its results", async () => {
+        const assets: Array<Queries.TransientAsset> = [
+            { asset_type: "mesh", description: { name: "a mesh" }, payload: new Uint8Array([1, 2, 3]) },
+            { asset_type: "mesh", description: { name: "a mesh refused" }, payload: new Uint8Array([4]) },
+        ];
+        core.transient_asset_results = [
+            { asset_id: "0b0e8d4c-8a5c-4d2c-9c6c-7f3b1c2d4e5f", error: null },
+            { asset_id: null, error: "The payload is 1 byte, the description says 912." },
+        ];
+
+        const results = await livelink.createTransientAssets({ assets });
+
+        expect(core.calls).toEqual(["createTransientAssets"]);
+        expect(core.transient_assets).toEqual([{ assets }]);
+        expect(results).toEqual(core.transient_asset_results);
     });
 
     it("suspends and resumes the renderer", async () => {
