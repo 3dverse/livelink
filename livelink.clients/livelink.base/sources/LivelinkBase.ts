@@ -5,7 +5,6 @@ import type {
     Enums,
     Events,
     LivelinkCore,
-    Queries,
     UUID,
     Vec2,
     Vec2u16,
@@ -716,8 +715,8 @@ export abstract class LivelinkBase<
     createTransientAssets({
         assets,
     }: {
-        assets: Array<Queries.TransientAsset>;
-    }): Promise<Array<Queries.TransientAssetResult>> {
+        assets: Array<Commands.TransientAsset>;
+    }): Promise<Array<Commands.TransientAssetResult>> {
         return this._core.createTransientAssets({ assets });
     }
 

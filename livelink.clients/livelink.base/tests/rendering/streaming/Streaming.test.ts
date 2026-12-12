@@ -30,8 +30,8 @@ class FakeCore extends EventTarget {
     viewport_configs: Array<Array<Commands.ViewportConfig>> = [];
     frame_captures: Array<Commands.FrameCapture> = [];
     shader_reloads: Array<Commands.ReloadShadersData> = [];
-    transient_assets: Array<Queries.CreateTransientAssetsQuery> = [];
-    transient_asset_results: Array<Queries.TransientAssetResult> = [];
+    transient_assets: Array<Commands.CreateTransientAssetsCommand> = [];
+    transient_asset_results: Array<Commands.TransientAssetResult> = [];
     calls: Array<string> = [];
 
     constructor() {
@@ -74,10 +74,10 @@ class FakeCore extends EventTarget {
     }
 
     async createTransientAssets(
-        query: Queries.CreateTransientAssetsQuery,
-    ): Promise<Array<Queries.TransientAssetResult>> {
+        command: Commands.CreateTransientAssetsCommand,
+    ): Promise<Array<Commands.TransientAssetResult>> {
         this.calls.push("createTransientAssets");
-        this.transient_assets.push(query);
+        this.transient_assets.push(command);
         return this.transient_asset_results;
     }
 
@@ -382,7 +382,7 @@ describe("streaming", () => {
     });
 
     it("has the renderer create the transient assets given and answers its results", async () => {
-        const assets: Array<Queries.TransientAsset> = [
+        const assets: Array<Commands.TransientAsset> = [
             { asset_type: "mesh", description: { name: "a mesh" }, payload: new Uint8Array([1, 2, 3]) },
             { asset_type: "mesh", description: { name: "a mesh refused" }, payload: new Uint8Array([4]) },
         ];
