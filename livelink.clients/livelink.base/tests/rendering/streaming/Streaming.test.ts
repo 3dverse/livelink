@@ -305,6 +305,25 @@ describe("streaming", () => {
         expect(consumer.resized_to).toEqual([[256, 64]]);
     });
 
+    // Bug: the core rejects a resize the session ended before answering, and nothing caught it.
+    it("leaves the consumer as it is when the session ends before the renderer answers a resize", async () => {
+        fullFrame({ width: 128, height: 64 });
+        await livelink.configureRemoteServer({ codec: "h264" });
+        const consumer = new RecordingConsumer();
+        await livelink.setEncodedFrameConsumer({ encoded_frame_consumer: consumer });
+        livelink.startStreaming();
+        const failure = new Error("Disconnected from the session: closed");
+        vi.spyOn(core, "resize").mockRejectedValue(failure);
+        const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+
+        fullFrame({ width: 256, height: 64 });
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(debug).toHaveBeenCalledWith("Remote resize not answered", failure);
+        expect(consumer.resized_to).toEqual([]);
+    });
+
     it("gives each viewport relative to the frame, back to front, with its render target", async () => {
         const other_camera = makeEntity(livelink.scene);
         livelink.setFrameLayout({
