@@ -32,6 +32,8 @@ class FakeCore extends EventTarget {
     shader_reloads: Array<Commands.ReloadShadersData> = [];
     transient_assets: Array<Commands.CreateTransientAssetsCommand> = [];
     transient_asset_results: Array<Commands.TransientAssetResult> = [];
+    asset_updates: Array<Commands.UpdateAssetsCommand> = [];
+    asset_update_results: Array<Commands.AssetUpdateResult> = [];
     calls: Array<string> = [];
 
     constructor() {
@@ -79,6 +81,12 @@ class FakeCore extends EventTarget {
         this.calls.push("createTransientAssets");
         this.transient_assets.push(command);
         return this.transient_asset_results;
+    }
+
+    async updateAssets(command: Commands.UpdateAssetsCommand): Promise<Array<Commands.AssetUpdateResult>> {
+        this.calls.push("updateAssets");
+        this.asset_updates.push(command);
+        return this.asset_update_results;
     }
 
     // As the core does, the updates are sent once the editor connection is awaited: a tick later.
@@ -396,6 +404,30 @@ describe("streaming", () => {
         expect(core.calls).toEqual(["createTransientAssets"]);
         expect(core.transient_assets).toEqual([{ assets }]);
         expect(results).toEqual(core.transient_asset_results);
+    });
+
+    it("has the renderer update the assets given and answers its results", async () => {
+        const assets: Array<Commands.AssetUpdate> = [
+            {
+                asset_type: "shader",
+                asset_id: "0b0e8d4c-8a5c-4d2c-9c6c-7f3b1c2d4e5f",
+                description: { name: "a shader" },
+                payload: new Uint8Array([1, 2, 3]),
+            },
+            {
+                asset_type: "mesh",
+                asset_id: "5a1c3e7f-2b4d-4f6a-8c0e-9d1b3f5a7c2e",
+                description: { name: "a mesh refused" },
+                payload: new Uint8Array([4]),
+            },
+        ];
+        core.asset_update_results = [{ error: null }, { error: "The asset is already reloading." }];
+
+        const results = await livelink.updateAssets({ assets });
+
+        expect(core.calls).toEqual(["updateAssets"]);
+        expect(core.asset_updates).toEqual([{ assets }]);
+        expect(results).toEqual(core.asset_update_results);
     });
 
     it("suspends and resumes the renderer", async () => {
