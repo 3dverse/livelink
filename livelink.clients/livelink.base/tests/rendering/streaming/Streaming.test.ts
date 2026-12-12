@@ -30,6 +30,10 @@ class FakeCore extends EventTarget {
     viewport_configs: Array<Array<Commands.ViewportConfig>> = [];
     frame_captures: Array<Commands.FrameCapture> = [];
     shader_reloads: Array<Commands.ReloadShadersData> = [];
+    transient_assets: Array<Commands.CreateTransientAssetsCommand> = [];
+    transient_asset_results: Array<Commands.TransientAssetResult> = [];
+    asset_updates: Array<Commands.UpdateAssetsCommand> = [];
+    asset_update_results: Array<Commands.AssetUpdateResult> = [];
     calls: Array<string> = [];
 
     constructor() {
@@ -69,6 +73,20 @@ class FakeCore extends EventTarget {
     reloadShaders(reload: Commands.ReloadShadersData): void {
         this.calls.push("reloadShaders");
         this.shader_reloads.push(reload);
+    }
+
+    async createTransientAssets(
+        command: Commands.CreateTransientAssetsCommand,
+    ): Promise<Array<Commands.TransientAssetResult>> {
+        this.calls.push("createTransientAssets");
+        this.transient_assets.push(command);
+        return this.transient_asset_results;
+    }
+
+    async updateAssets(command: Commands.UpdateAssetsCommand): Promise<Array<Commands.AssetUpdateResult>> {
+        this.calls.push("updateAssets");
+        this.asset_updates.push(command);
+        return this.asset_update_results;
     }
 
     // As the core does, the updates are sent once the editor connection is awaited: a tick later.
@@ -295,6 +313,25 @@ describe("streaming", () => {
         expect(consumer.resized_to).toEqual([[256, 64]]);
     });
 
+    // Bug: the core rejects a resize the session ended before answering, and nothing caught it.
+    it("leaves the consumer as it is when the session ends before the renderer answers a resize", async () => {
+        fullFrame({ width: 128, height: 64 });
+        await livelink.configureRemoteServer({ codec: "h264" });
+        const consumer = new RecordingConsumer();
+        await livelink.setEncodedFrameConsumer({ encoded_frame_consumer: consumer });
+        livelink.startStreaming();
+        const failure = new Error("Disconnected from the session: closed");
+        vi.spyOn(core, "resize").mockRejectedValue(failure);
+        const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+
+        fullFrame({ width: 256, height: 64 });
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(debug).toHaveBeenCalledWith("Remote resize not answered", failure);
+        expect(consumer.resized_to).toEqual([]);
+    });
+
     it("gives each viewport relative to the frame, back to front, with its render target", async () => {
         const other_camera = makeEntity(livelink.scene);
         livelink.setFrameLayout({
@@ -350,6 +387,47 @@ describe("streaming", () => {
 
         expect(core.calls).toEqual(["reloadShaders"]);
         expect(core.shader_reloads).toEqual([{ shaders }]);
+    });
+
+    it("has the renderer create the transient assets given and answers its results", async () => {
+        const assets: Array<Commands.TransientAsset> = [
+            { asset_type: "mesh", description: { name: "a mesh" }, payload: new Uint8Array([1, 2, 3]) },
+            { asset_type: "mesh", description: { name: "a mesh refused" }, payload: new Uint8Array([4]) },
+        ];
+        core.transient_asset_results = [
+            { asset_id: "0b0e8d4c-8a5c-4d2c-9c6c-7f3b1c2d4e5f", error: null },
+            { asset_id: null, error: "The payload is 1 byte, the description says 912." },
+        ];
+
+        const results = await livelink.createTransientAssets({ assets });
+
+        expect(core.calls).toEqual(["createTransientAssets"]);
+        expect(core.transient_assets).toEqual([{ assets }]);
+        expect(results).toEqual(core.transient_asset_results);
+    });
+
+    it("has the renderer update the assets given and answers its results", async () => {
+        const assets: Array<Commands.AssetUpdate> = [
+            {
+                asset_type: "shader",
+                asset_id: "0b0e8d4c-8a5c-4d2c-9c6c-7f3b1c2d4e5f",
+                description: { name: "a shader" },
+                payload: new Uint8Array([1, 2, 3]),
+            },
+            {
+                asset_type: "mesh",
+                asset_id: "5a1c3e7f-2b4d-4f6a-8c0e-9d1b3f5a7c2e",
+                description: { name: "a mesh refused" },
+                payload: new Uint8Array([4]),
+            },
+        ];
+        core.asset_update_results = [{ error: null }, { error: "The asset is already reloading." }];
+
+        const results = await livelink.updateAssets({ assets });
+
+        expect(core.calls).toEqual(["updateAssets"]);
+        expect(core.asset_updates).toEqual([{ assets }]);
+        expect(results).toEqual(core.asset_update_results);
     });
 
     it("suspends and resumes the renderer", async () => {

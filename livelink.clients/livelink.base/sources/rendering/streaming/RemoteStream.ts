@@ -290,7 +290,9 @@ export class RemoteStream {
         const dimensions = this.frame_dimensions;
         if (dimensions[0] !== this.#remote_frame_dimensions[0] || dimensions[1] !== this.#remote_frame_dimensions[1]) {
             this.#remote_frame_dimensions = dimensions;
-            void this.#resize({ size: dimensions });
+            this.#resize({ size: dimensions }).catch((error: unknown) => {
+                console.debug("Remote resize not answered", error);
+            });
         }
 
         const [width, height] = dimensions;
@@ -307,7 +309,8 @@ export class RemoteStream {
     }
 
     /**
-     * Resize the renderer's frame, then the consumer to the size the renderer answers.
+     * Resize the renderer's frame, then the consumer to the size the renderer answers. Rejected
+     * when the session ends before the renderer answers.
      */
     async #resize({ size }: { size: Vec2i }): Promise<void> {
         console.debug("🙏 Requesting remote resize", size);
