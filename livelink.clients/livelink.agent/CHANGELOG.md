@@ -1,5 +1,19 @@
 # @3dverse/livelink-agent
 
+## 0.6.3
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
+  - feat(livelink.base): add updateAssets
+  - chore: require the core 1.1.22
+  - fix(livelink.base): catch a resize the session ended before answering
+  - feat(livelink.base): add createTransientAssets
+
+- chore: require the core 1.1.22
+- feat(livelink.base): add createTransientAssets
+
 ## 0.6.2
 
 ### Patch Changes

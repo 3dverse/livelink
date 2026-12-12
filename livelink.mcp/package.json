@@ -1,6 +1,6 @@
 {
   "name": "@3dverse/livelink-mcp",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "MCP server letting an AI agent join 3dverse rendering sessions and read and edit their scenes",
   "type": "module",
   "bin": {
