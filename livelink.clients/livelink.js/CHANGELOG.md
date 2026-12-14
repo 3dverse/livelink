@@ -1,5 +1,13 @@
 # @3dverse/livelink
 
+## 0.9.3
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
+  - feat(livelink.base)!: remove reloadShaders
+
 ## 0.9.2
 
 ### Patch Changes
