@@ -1,4 +1,4 @@
 {
   "title": "Three.js Transform Controls",
-  "summary": "An overlay with a three.js component to translate, rotate, and scale an entity."
+  "summary": "A gizmo drawn with three.js to move, rotate and scale an entity, with snapping, graduations and surface placement."
 }
