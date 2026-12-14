@@ -29,7 +29,6 @@ class FakeCore extends EventTarget {
     resizes: Array<Vec2i> = [];
     viewport_configs: Array<Array<Commands.ViewportConfig>> = [];
     frame_captures: Array<Commands.FrameCapture> = [];
-    shader_reloads: Array<Commands.ReloadShadersData> = [];
     transient_assets: Array<Commands.CreateTransientAssetsCommand> = [];
     transient_asset_results: Array<Commands.TransientAssetResult> = [];
     asset_updates: Array<Commands.UpdateAssetsCommand> = [];
@@ -68,11 +67,6 @@ class FakeCore extends EventTarget {
     captureFrame({ frame_capture }: { frame_capture: Commands.FrameCapture }): void {
         this.calls.push("captureFrame");
         this.frame_captures.push(frame_capture);
-    }
-
-    reloadShaders(reload: Commands.ReloadShadersData): void {
-        this.calls.push("reloadShaders");
-        this.shader_reloads.push(reload);
     }
 
     async createTransientAssets(
@@ -372,21 +366,6 @@ describe("streaming", () => {
         await configureAndStream();
 
         expect(core.calls).toEqual(["resume"]);
-    });
-
-    it("has the renderer reload the shaders given", () => {
-        const shaders = [
-            {
-                shader_id: "e376838b-a4a8-40a0-8c58-10b76e2ca17c",
-                description: { name: "a shader" },
-                payload: new Uint8Array([3, 2, 35, 7]),
-            },
-        ];
-
-        livelink.reloadShaders({ shaders });
-
-        expect(core.calls).toEqual(["reloadShaders"]);
-        expect(core.shader_reloads).toEqual([{ shaders }]);
     });
 
     it("has the renderer create the transient assets given and answers its results", async () => {
