@@ -52,7 +52,8 @@
     "test:agent": "npm -C livelink.clients/livelink.agent run test",
     "test:js": "npm -C livelink.clients/livelink.js run test",
     "test:mcp": "npm -C livelink.mcp run test",
-    "test": "npm run test:base && npm run test:agent && npm run test:js && npm run test:mcp"
+    "test:three": "npm -C livelink.three run test",
+    "test": "npm run test:base && npm run test:agent && npm run test:js && npm run test:mcp && npm run test:three"
   },
   "author": "",
   "license": "ISC",

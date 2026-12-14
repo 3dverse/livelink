@@ -149,7 +149,7 @@ js:livelink.js:test:unit:
   before_script:
     - !reference [.node-cache, before_script]
   variables:
-    NPM_INSTALL_ARGS: "--workspace=livelink.clients/livelink.base --workspace=livelink.clients/livelink.js --workspace=livelink.clients/livelink.agent --workspace=livelink.mcp"
+    NPM_INSTALL_ARGS: "--workspace=livelink.clients/livelink.base --workspace=livelink.clients/livelink.js --workspace=livelink.clients/livelink.agent --workspace=livelink.mcp --workspace=livelink.three"
   script:
     - npm run test
   rules:
