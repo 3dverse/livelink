@@ -1,5 +1,13 @@
 # @3dverse/livelink-agent
 
+## 0.6.4
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
+  - feat(livelink.base)!: remove reloadShaders
+
 ## 0.6.3
 
 ### Patch Changes
