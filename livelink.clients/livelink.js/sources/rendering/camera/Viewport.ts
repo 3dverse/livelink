@@ -14,6 +14,7 @@ import { OverlayInterface } from "../surfaces/OverlayInterface";
 import { RenderingSurfaceBase } from "../surfaces/RenderingSurfaceBase";
 
 import { CameraProjection } from "./CameraProjection";
+import { watchClicks } from "./ClickGesture";
 import { EntityHoveredEvent, EntityPickedEvent, ViewportEvents } from "./ViewportEvents";
 
 /**
@@ -88,6 +89,11 @@ export class Viewport extends TypedEventTarget<ViewportEvents> {
      *  Whether picking is enabled on the viewport.
      */
     #picking_enabled: boolean = false;
+
+    /**
+     * Stops calling the picking on clicks.
+     */
+    #stop_watching_clicks: (() => void) | null = null;
 
     /**
      *  Whether hovering is enabled on the viewport.
@@ -289,14 +295,21 @@ export class Viewport extends TypedEventTarget<ViewportEvents> {
     /**
      * Activates picking on the viewport.
      *
-     * If picking is activated, the viewport will emit an `on-entity-picked` event when it is clicked.
+     * If picking is activated, the viewport will emit an `on-entity-picked` event when it is clicked, but not
+     * at the end of a drag, e.g. one moving the camera.
      */
     activatePicking(): void {
         if (this.#picking_enabled) {
             return;
         }
 
-        this.dom_element.addEventListener("click", this.#onClick);
+        this.#stop_watching_clicks = watchClicks({
+            element: this.dom_element,
+            ownsPress: target =>
+                target === this.dom_element ||
+                this.overlay_dom_elements.some(overlay => overlay.contains(target as Node)),
+            onClick: this.#onClick,
+        });
         this.#core.devices.mouse.enableOnViewport({ viewport: this });
 
         this.#picking_enabled = true;
@@ -312,7 +325,8 @@ export class Viewport extends TypedEventTarget<ViewportEvents> {
             return;
         }
 
-        this.dom_element.removeEventListener("click", this.#onClick);
+        this.#stop_watching_clicks?.();
+        this.#stop_watching_clicks = null;
         this.#core.devices.mouse.disableFromViewport({ viewport: this });
 
         this.#picking_enabled = false;
