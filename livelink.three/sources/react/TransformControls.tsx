@@ -5,6 +5,7 @@ import { ViewportContext } from "@3dverse/livelink-react";
 import type { CameraController, Entity, EntityUpdatedEvent } from "@3dverse/livelink";
 import { getDraggedPoses, getPivotPose, getTopmost, type GizmoPivot, type GizmoTarget } from "../gizmo/pivot";
 import { ignoreForeignPresses } from "../gizmo/presses";
+import { watchDragCancel } from "../gizmo/cancel";
 import type {
     TransformControls as TransformController,
     TransformControlsEventMap,
@@ -24,6 +25,7 @@ export function TransformControlsComponent(
         pivot = "center",
         cameraController,
         setDragging,
+        onDragCancel,
     }: {
         /**
          * The entity controlled, when `controlledEntities` is not given.
@@ -36,6 +38,11 @@ export function TransformControlsComponent(
         pivot?: GizmoPivot;
         cameraController: CameraController | null;
         setDragging?: (isDragging: boolean) => void;
+        /**
+         * A drag is cancelled, by Escape or the secondary button: the entities are back where it
+         * started. Called before the drag ends.
+         */
+        onDragCancel?: () => void;
     },
     ref: Ref<TransformController | undefined>,
 ) {
@@ -46,6 +53,8 @@ export function TransformControlsComponent(
 
     const anchorObject = useMemo(() => new THREE.Object3D(), []);
     const [controls, setControls] = useState<TransformController | undefined>(undefined);
+    const on_drag_cancel = useRef(onDragCancel);
+    on_drag_cancel.current = onDragCancel;
 
     useImperativeHandle(ref, () => controls, [controls]);
 
@@ -111,7 +120,25 @@ export function TransformControlsComponent(
         overlay.scene.add(anchorObject);
         controls.attach(anchorObject);
 
-        let drag: { starts: GizmoTarget[]; gizmo_start: ReturnType<typeof getPivotPose> } | null = null;
+        let drag: {
+            starts: GizmoTarget[];
+            gizmo_start: ReturnType<typeof getPivotPose>;
+            local_starts: LocalTransform[];
+            stopWatchingCancel: () => void;
+        } | null = null;
+
+        const cancel = function () {
+            const cancelled = drag;
+            if (!cancelled || !controls) {
+                return;
+            }
+            drag = null;
+            cancelled.stopWatchingCancel();
+            setLocalTransforms(entities, cancelled.local_starts);
+            applyEntityTransform();
+            on_drag_cancel.current?.();
+            controls.pointerUp(null);
+        };
 
         const controlsListener = function () {
             if (!drag) {
@@ -135,11 +162,17 @@ export function TransformControlsComponent(
 
         const draggingChangedHandler = function (event: TransformControlsEventMap["dragging-changed"]) {
             if (!event.value) {
+                drag?.stopWatchingCancel();
                 drag = null;
                 return;
             }
             const starts = entities.map(getTarget);
-            drag = { starts, gizmo_start: getPivotPose({ targets: starts, pivot }) };
+            drag = {
+                starts,
+                gizmo_start: getPivotPose({ targets: starts, pivot }),
+                local_starts: entities.map(getLocalTransform),
+                stopWatchingCancel: watchDragCancel({ target: window, onCancel: cancel }),
+            };
         };
 
         controls.addEventListener("dragging-changed", draggingChangedHandler);
@@ -176,6 +209,7 @@ export function TransformControlsComponent(
             overlay.scene.remove(anchorObject);
             controls.removeEventListener("objectChange", controlsListener);
             controls.removeEventListener("dragging-changed", draggingChangedHandler);
+            drag?.stopWatchingCancel();
             abortController.abort();
             controls.detach();
         };
@@ -202,6 +236,30 @@ export function useControlledEntities({
     }
     const list = kept.current;
     return useMemo(() => getTopmost(list), [list]);
+}
+
+//------------------------------------------------------------------------------
+/**
+ * An entity's transform relative to its parent, copied.
+ */
+export type LocalTransform = Pick<Entity["local_transform"], "position" | "orientation" | "scale">;
+
+export function getLocalTransform(entity: Entity): LocalTransform {
+    // A view of the component, whose fields are getters: copied one by one.
+    const { position, orientation, scale } = entity.local_transform;
+    return { position: [...position], orientation: [...orientation], scale: [...scale] };
+}
+
+/**
+ * Puts entities back to transforms taken with {@link getLocalTransform}, exactly.
+ */
+export function setLocalTransforms(entities: readonly Entity[], transforms: readonly LocalTransform[]): void {
+    entities.forEach((entity, index) => {
+        const transform = transforms[index];
+        if (transform) {
+            entity.local_transform = transform;
+        }
+    });
 }
 
 //------------------------------------------------------------------------------

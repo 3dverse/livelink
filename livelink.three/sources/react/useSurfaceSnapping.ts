@@ -7,6 +7,8 @@ import type { TransformControls as TransformController } from "../types/ThreeTra
 import type { GizmoSurfaceSnapping } from "../gizmo/options";
 import { getPivotPose, type GizmoPivot, type GizmoTarget } from "../gizmo/pivot";
 import type { GizmoTransformEvents } from "./Gizmo";
+import { getLocalTransform, setLocalTransforms, type LocalTransform } from "./TransformControls";
+import { watchDragCancel } from "../gizmo/cancel";
 
 //------------------------------------------------------------------------------
 import { ThreeOverlayContext } from "./ThreeOverlayProvider";
@@ -57,7 +59,13 @@ export function useSurfaceSnapping({
         outline.visible = false;
         scene.add(outline);
 
-        let drag: { were_visible: boolean[]; height_above_bottom: number; pivot: THREE.Vector3 } | null = null;
+        let drag: {
+            were_visible: boolean[];
+            height_above_bottom: number;
+            pivot: THREE.Vector3;
+            local_starts: LocalTransform[];
+            stopWatchingCancel: () => void;
+        } | null = null;
         let pending_position: [number, number] | null = null;
         let is_casting = false;
 
@@ -129,6 +137,8 @@ export function useSurfaceSnapping({
                 were_visible: entities.map(entity => entity.is_visible),
                 height_above_bottom: bounds ? at.y - bounds.min.y : 0,
                 pivot: at,
+                local_starts: entities.map(getLocalTransform),
+                stopWatchingCancel: watchDragCancel({ target: window, onCancel: () => endDrag({ cancel: true }) }),
             };
             events.current.onTransformStart?.();
             entities.forEach(entity => (entity.is_visible = false));
@@ -145,18 +155,27 @@ export function useSurfaceSnapping({
             }
         };
 
-        const onPointerUp = (): void => {
+        const endDrag = ({ cancel }: { cancel: boolean }): void => {
             if (!drag) {
                 return;
             }
-            const were_visible = drag.were_visible;
-            entities.forEach((entity, index) => (entity.is_visible = were_visible[index]!));
+            const { were_visible, local_starts, stopWatchingCancel } = drag;
             drag = null;
             pending_position = null;
+            stopWatchingCancel();
+            if (cancel) {
+                setLocalTransforms(entities, local_starts);
+            }
+            entities.forEach((entity, index) => (entity.is_visible = were_visible[index]!));
             outline.visible = false;
             viewport.rendering_surface.redrawLastFrame();
-            events.current.onTransformEnd?.();
+            if (cancel) {
+                events.current.onTransformCancel?.();
+            } else {
+                events.current.onTransformEnd?.();
+            }
         };
+        const onPointerUp = (): void => endDrag({ cancel: false });
 
         element.addEventListener("pointerdown", onPointerDown, { capture: true });
         element.addEventListener("pointermove", onPointerMove);

@@ -85,12 +85,17 @@ export type GizmoProps = {
      * The drag ends, the entities changed.
      */
     onTransformEnd?: () => void;
+    /**
+     * The drag is cancelled, by Escape or the secondary button: it ends, the entities back where it
+     * started. `onTransformEnd` is not called.
+     */
+    onTransformCancel?: () => void;
 };
 
 /**
  * What a drag tells as it starts and ends.
  */
-export type GizmoTransformEvents = Pick<GizmoProps, "onTransformStart" | "onTransformEnd">;
+export type GizmoTransformEvents = Pick<GizmoProps, "onTransformStart" | "onTransformEnd" | "onTransformCancel">;
 
 //------------------------------------------------------------------------------
 const READOUT_STYLE: CSSProperties = {
@@ -125,6 +130,7 @@ function GizmoComponent(
         setDragging,
         onTransformStart,
         onTransformEnd,
+        onTransformCancel,
     }: GizmoProps,
     ref: Ref<TransformController | undefined>,
 ) {
@@ -164,8 +170,12 @@ function GizmoComponent(
     const gizmo_controls = controls as GizmoControls | undefined;
     const readout = useDragFeedback({ controls: gizmo_controls, options, formatReadout });
     const transform_events = useRef<GizmoTransformEvents>({});
-    transform_events.current = { onTransformStart, onTransformEnd };
-    useTransformEvents({ controls, events: transform_events });
+    transform_events.current = { onTransformStart, onTransformEnd, onTransformCancel };
+    const is_cancelling = useRef(false);
+    const onDragCancel = useCallback(() => {
+        is_cancelling.current = true;
+    }, []);
+    useTransformEvents({ controls, events: transform_events, is_cancelling });
     useSurfaceSnapping({
         entities,
         pivot,
@@ -183,6 +193,7 @@ function GizmoComponent(
                 pivot={pivot}
                 cameraController={cameraController}
                 setDragging={setDragging}
+                onDragCancel={onDragCancel}
             />
             {readout &&
                 (renderReadout ? (
@@ -331,28 +342,37 @@ function useDragFeedback({
 
 //------------------------------------------------------------------------------
 /**
- * Tells when a drag of a handle starts and ends.
+ * Tells when a drag of a handle starts and ends, or is cancelled.
  */
 function useTransformEvents({
     controls,
     events,
+    is_cancelling,
 }: {
     controls: TransformController | undefined;
     events: RefObject<GizmoTransformEvents>;
+    is_cancelling: RefObject<boolean>;
 }): void {
     useEffect(() => {
         if (!controls) {
             return;
         }
         const onStart = (): void => events.current.onTransformStart?.();
-        const onEnd = (): void => events.current.onTransformEnd?.();
+        const onEnd = (): void => {
+            if (is_cancelling.current) {
+                is_cancelling.current = false;
+                events.current.onTransformCancel?.();
+            } else {
+                events.current.onTransformEnd?.();
+            }
+        };
         controls.addEventListener("mouseDown", onStart);
         controls.addEventListener("mouseUp", onEnd);
         return () => {
             controls.removeEventListener("mouseDown", onStart);
             controls.removeEventListener("mouseUp", onEnd);
         };
-    }, [controls, events]);
+    }, [controls, events, is_cancelling]);
 }
 
 //------------------------------------------------------------------------------
