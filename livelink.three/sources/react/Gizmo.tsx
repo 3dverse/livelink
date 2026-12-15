@@ -28,11 +28,12 @@ import {
     type GizmoSpace,
     type PartialGizmoOptions,
 } from "../gizmo/options";
+import type { GizmoPivot } from "../gizmo/pivot";
 import { formatGizmoDrag, type GizmoDrag } from "../gizmo/readout";
 import { applyGizmoStyle } from "../gizmo/style";
 import { SweptArc } from "../gizmo/SweptArc";
 import { ThreeOverlayContext } from "./ThreeOverlayProvider";
-import { TransformControls } from "./TransformControls";
+import { TransformControls, useControlledEntities } from "./TransformControls";
 import { useSurfaceSnapping } from "./useSurfaceSnapping";
 
 //------------------------------------------------------------------------------
@@ -48,7 +49,18 @@ export type GizmoReadout = {
 
 //------------------------------------------------------------------------------
 export type GizmoProps = {
-    controlledEntity: Entity | null;
+    /**
+     * The entity controlled, when `controlledEntities` is not given.
+     */
+    controlledEntity?: Entity | null;
+    /**
+     * The entities controlled, the last one the active one: in local space, the gizmo's axes are its.
+     */
+    controlledEntities?: readonly Entity[];
+    /**
+     * The point the entities turn and scale around, `center` by default.
+     */
+    pivot?: GizmoPivot;
     cameraController: CameraController | null;
     mode?: GizmoMode;
     space?: GizmoSpace;
@@ -66,11 +78,11 @@ export type GizmoProps = {
     renderReadout?: (readout: GizmoReadout) => ReactNode;
     setDragging?: (isDragging: boolean) => void;
     /**
-     * A drag of a handle, or onto a surface, starts changing the entity.
+     * A drag of a handle, or onto a surface, starts changing the entities.
      */
     onTransformStart?: () => void;
     /**
-     * The drag ends, the entity changed.
+     * The drag ends, the entities changed.
      */
     onTransformEnd?: () => void;
 };
@@ -95,13 +107,15 @@ const READOUT_STYLE: CSSProperties = {
 
 //------------------------------------------------------------------------------
 /**
- * Transform gizmo for an entity: three's TransformControls with handles of our own style, snapping
+ * Transform gizmo for entities, one or several around a pivot: three's TransformControls with handles of our own style, snapping
  * to steps, graduations and a grid while dragging, the swept angle while rotating, the change being
  * made next to the pointer, and dragging onto surfaces. Everything is set through `options`.
  */
 function GizmoComponent(
     {
-        controlledEntity,
+        controlledEntity = null,
+        controlledEntities,
+        pivot = "center",
         cameraController,
         mode = "translate",
         space = "world",
@@ -115,6 +129,7 @@ function GizmoComponent(
     ref: Ref<TransformController | undefined>,
 ) {
     const options = useResolvedOptions(partial_options);
+    const entities = useControlledEntities({ controlledEntity, controlledEntities });
     const [controls, setControls] = useState<TransformController | undefined>(undefined);
     useImperativeHandle(ref, () => controls, [controls]);
     const onControls = useCallback((controller: TransformController | undefined | null) => {
@@ -152,7 +167,8 @@ function GizmoComponent(
     transform_events.current = { onTransformStart, onTransformEnd };
     useTransformEvents({ controls, events: transform_events });
     useSurfaceSnapping({
-        entity: controlledEntity,
+        entities,
+        pivot,
         controls: gizmo_controls,
         options: options.surface_snapping,
         events: transform_events,
@@ -163,7 +179,8 @@ function GizmoComponent(
             <TransformControls
                 key={style_key}
                 ref={onControls}
-                controlledEntity={controlledEntity}
+                controlledEntities={entities}
+                pivot={pivot}
                 cameraController={cameraController}
                 setDragging={setDragging}
             />

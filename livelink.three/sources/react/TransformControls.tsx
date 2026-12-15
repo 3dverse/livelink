@@ -1,8 +1,9 @@
-import { forwardRef, type Ref, useContext, useEffect, useImperativeHandle, useMemo, useState } from "react";
+import { forwardRef, type Ref, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { ViewportContext } from "@3dverse/livelink-react";
 
 import type { CameraController, Entity, EntityUpdatedEvent } from "@3dverse/livelink";
+import { getDraggedPoses, getPivotPose, getTopmost, type GizmoPivot, type GizmoTarget } from "../gizmo/pivot";
 import type {
     TransformControls as TransformController,
     TransformControlsEventMap,
@@ -11,18 +12,33 @@ import type {
 import { ThreeOverlayContext } from "./ThreeOverlayProvider";
 
 //------------------------------------------------------------------------------
+/**
+ * three's TransformControls on entities: on one, or on several, which turn and scale around the pivot
+ * chosen, `center` by default.
+ */
 export function TransformControlsComponent(
     {
-        controlledEntity,
+        controlledEntity = null,
+        controlledEntities,
+        pivot = "center",
         cameraController,
         setDragging,
     }: {
-        controlledEntity: Entity | null;
+        /**
+         * The entity controlled, when `controlledEntities` is not given.
+         */
+        controlledEntity?: Entity | null;
+        /**
+         * The entities controlled, the last one the active one.
+         */
+        controlledEntities?: readonly Entity[];
+        pivot?: GizmoPivot;
         cameraController: CameraController | null;
         setDragging?: (isDragging: boolean) => void;
     },
     ref: Ref<TransformController | undefined>,
 ) {
+    const entities = useControlledEntities({ controlledEntity, controlledEntities });
     const { overlay } = useContext(ThreeOverlayContext);
     const { viewport } = useContext(ViewportContext);
     const transformControlsModule = useTransformControlsModule();
@@ -78,50 +94,70 @@ export function TransformControlsComponent(
 
     //--------------------------------------------------------------------------
     useEffect(() => {
-        if (!controlledEntity || !controls || !overlay) {
+        if (entities.length === 0 || !controls || !overlay) {
             return;
         }
 
         overlay.scene.add(anchorObject);
         controls.attach(anchorObject);
 
-        let isDragging = false;
+        let drag: { starts: GizmoTarget[]; gizmo_start: ReturnType<typeof getPivotPose> } | null = null;
 
         const controlsListener = function () {
-            controlledEntity.global_transform.position = controls.object.position.toArray();
-            controls.object.quaternion.toArray(controlledEntity.global_transform.orientation);
-            controlledEntity.global_transform = {
-                scale: controls.object.scale.toArray(),
-            };
+            if (!drag) {
+                return;
+            }
+            const poses = getDraggedPoses({
+                starts: drag.starts,
+                gizmo_start: drag.gizmo_start,
+                gizmo: {
+                    position: anchorObject.position.toArray(),
+                    orientation: anchorObject.quaternion.toArray() as [number, number, number, number],
+                    scale: anchorObject.scale.toArray(),
+                },
+                pivot,
+            });
+            entities.forEach((entity, index) => {
+                const { position, orientation, scale } = poses[index]!;
+                entity.global_transform = { position: [...position], orientation: [...orientation], scale: [...scale] };
+            });
         };
 
         const draggingChangedHandler = function (event: TransformControlsEventMap["dragging-changed"]) {
-            isDragging = Boolean(event.value);
+            if (!event.value) {
+                drag = null;
+                return;
+            }
+            const starts = entities.map(getTarget);
+            drag = { starts, gizmo_start: getPivotPose({ targets: starts, pivot }) };
         };
 
         controls.addEventListener("dragging-changed", draggingChangedHandler);
 
         const entityUpdateHandler = function (event: EntityUpdatedEvent) {
-            if (event.includes("local_transform", "lineage") && !isDragging) {
+            if (event.includes("local_transform", "lineage") && !drag) {
                 applyEntityTransform();
             }
         };
 
         const applyEntityTransform = function () {
-            anchorObject.position.fromArray(controlledEntity.global_transform.position);
-            anchorObject.quaternion.fromArray(controlledEntity.global_transform.orientation);
-            anchorObject.scale.fromArray(controlledEntity.global_transform.scale);
+            const { position, orientation, scale } = getPivotPose({ targets: entities.map(getTarget), pivot });
+            anchorObject.position.fromArray(position);
+            anchorObject.quaternion.fromArray(orientation);
+            anchorObject.scale.fromArray(scale);
             anchorObject.updateMatrixWorld();
         };
 
         controls.addEventListener("objectChange", controlsListener);
 
-        // Listen for changes on the controlled entity and its parents
+        // Listen for changes on the controlled entities and their parents
         const abortController = new AbortController();
-        let entity: Entity | null = controlledEntity;
-        while (entity) {
-            entity.addEventListener("on-entity-updated", entityUpdateHandler, { signal: abortController.signal });
-            entity = entity.parent;
+        const listened = new Set<Entity>();
+        for (const controlled of entities) {
+            for (let entity: Entity | null = controlled; entity && !listened.has(entity); entity = entity.parent) {
+                listened.add(entity);
+                entity.addEventListener("on-entity-updated", entityUpdateHandler, { signal: abortController.signal });
+            }
         }
 
         applyEntityTransform();
@@ -133,9 +169,49 @@ export function TransformControlsComponent(
             abortController.abort();
             controls.detach();
         };
-    }, [overlay, controlledEntity, controls, anchorObject]);
+    }, [overlay, entities, pivot, controls, anchorObject]);
 
     return null;
+}
+
+//------------------------------------------------------------------------------
+/**
+ * The entities controlled, those under none of the others, kept the same while they are.
+ */
+export function useControlledEntities({
+    controlledEntity,
+    controlledEntities,
+}: {
+    controlledEntity: Entity | null;
+    controlledEntities: readonly Entity[] | undefined;
+}): Entity[] {
+    const given = controlledEntities ?? (controlledEntity ? [controlledEntity] : []);
+    const kept = useRef<readonly Entity[]>(given);
+    if (kept.current.length !== given.length || kept.current.some((entity, index) => entity !== given[index])) {
+        kept.current = given;
+    }
+    const list = kept.current;
+    return useMemo(() => getTopmost(list), [list]);
+}
+
+//------------------------------------------------------------------------------
+/**
+ * Where an entity is in the world, and its bounding box when it draws something.
+ */
+function getTarget(entity: Entity): GizmoTarget {
+    const { position, orientation, scale } = entity.global_transform;
+    return {
+        position: [...position],
+        orientation: [...orientation],
+        scale: [...scale],
+        box: hasBox(entity) ? entity.global_aabb : null,
+    };
+}
+
+//------------------------------------------------------------------------------
+function hasBox(entity: Entity): boolean {
+    const box = entity.local_aabb;
+    return box !== undefined && box.min.every((value, axis) => value <= box.max[axis]!);
 }
 
 //------------------------------------------------------------------------------
