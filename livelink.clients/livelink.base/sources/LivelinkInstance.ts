@@ -34,6 +34,12 @@ export interface LivelinkInstance {
 
     /**
      * @internal
+     * Send every change made to the entities, those to persist included. Resolves once they are sent.
+     */
+    _sendChanges(): Promise<void>;
+
+    /**
+     * @internal
      * Whether this instance joined headless: it then never streams, so never receives the frames
      * nor the client metadata they carry.
      */

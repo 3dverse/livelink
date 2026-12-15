@@ -31,6 +31,12 @@ import { aabbToWorld } from "./WorldTransformMath";
 import { EntityTransform } from "./EntityTransform";
 
 /**
+ * @internal
+ * What a component names when it names nothing: the parent of a root entity, no scene.
+ */
+export const NIL_UUID: UUID = "00000000-0000-0000-0000-000000000000";
+
+/**
  * An entity in a scene.
  *
  * An entity is a collection of components.
@@ -91,6 +97,23 @@ export class Entity extends EntityComponents {
      *
      */
     #parent: Entity | null = null;
+
+    /**
+     * The children met so far: all of them once {@link _are_children_read}.
+     */
+    #children = new Set<Entity>();
+
+    /**
+     * @internal
+     * Whether the children were read from the server, and are then kept current by the changes made
+     * to the scene.
+     */
+    _are_children_read: boolean = false;
+
+    /**
+     * The scene whose entities are, or will be read, among the children.
+     */
+    #referenced_scene: UUID | null = null;
 
     /**
      * The entity's transforms: its world transform, and the sync of its `local_transform`'s two
@@ -191,7 +214,7 @@ export class Entity extends EntityComponents {
         this._set_parent(parent);
         const lineage = this.lineage;
         this.updateComponent("lineage", {
-            parentUUID: parent ? parent.id : "00000000-0000-0000-0000-000000000000",
+            parentUUID: parent ? parent.id : NIL_UUID,
             value: lineage?.value ?? [],
         });
         this.#scene._onEntityReparented();
@@ -276,14 +299,15 @@ export class Entity extends EntityComponents {
     }) {
         super({ euid: components.euid });
 
-        this.#parent = parent;
         this.#scene = scene;
         this.#is_visible = is_visible;
         this.#children_rtid = children_rtid;
         // Call the private (non-virtual) applier so subclasses don't run overridden hooks before
         // their own fields are initialized.
         this.#applyComponents({ components });
+        this.#referenced_scene = this._referenced_scene;
         this.#scene._entity_registry.add({ entity: this });
+        this._set_parent(parent);
 
         if (!options) {
             return;
@@ -295,7 +319,9 @@ export class Entity extends EntityComponents {
     }
 
     /**
-     * Returns the children of this entity.
+     * Returns the children of this entity: read from the server the first time, then kept current
+     * as entities are created, deleted and reparented. They are read again once its `scene_ref`
+     * changes, for those of the scene it then references.
      */
     async getChildren(): Promise<Entity[]> {
         return await this.#scene._getChildren({ entity: this });
@@ -536,7 +562,10 @@ export class Entity extends EntityComponents {
         global_transform: Partial<Transform>;
         emitter: Client | null;
     }): void {
-        assignComponentPatchInPlace(this._ensureLocalTransform(), this.#transform.localPatchFromGlobal(global_transform));
+        assignComponentPatchInPlace(
+            this._ensureLocalTransform(),
+            this.#transform.localPatchFromGlobal(global_transform),
+        );
         this.#transform.refreshRotationShadow();
         this.#transform.invalidate();
 
@@ -574,8 +603,80 @@ export class Entity extends EntityComponents {
      * bypasses: the local transform is kept, so a reparent moves the world pose.
      */
     _set_parent(parent: Entity | null): void {
+        if (parent !== this.#parent) {
+            this._leaveParent();
+        }
         this.#parent = parent;
+        if (parent !== null) {
+            parent.#children.add(this);
+        }
         this.#transform.invalidate();
+    }
+
+    /**
+     * @internal
+     *
+     * Leaves the children of its parent, which it keeps: an entity deleted keeps its world transform.
+     */
+    _leaveParent(): void {
+        if (this.#parent !== null) {
+            this.#parent.#children.delete(this);
+        }
+    }
+
+    /**
+     * @internal
+     */
+    get _children(): Array<Entity> {
+        return [...this.#children];
+    }
+
+    /**
+     * @internal
+     *
+     * The children the server lists, in its order, then those who joined since.
+     */
+    _onChildrenRead({ children }: { children: Array<Entity> }): void {
+        // One moved away while they were read still is in the answer.
+        const still_there = children.filter(child => child.parent === this);
+        this.#children = new Set([...still_there, ...this.#children]);
+        this._are_children_read = true;
+    }
+
+    /**
+     * @internal
+     *
+     * The entity, then all those met under it.
+     */
+    _collectBranch(): Array<Entity> {
+        const branch: Array<Entity> = [this];
+        for (const entity of branch) {
+            for (const child of entity.#children) {
+                branch.push(child);
+            }
+        }
+        return branch;
+    }
+
+    /**
+     * @internal
+     * The scene its `scene_ref` names, if any.
+     */
+    get _referenced_scene(): UUID | null {
+        const scene_uuid = this._unsafeGetComponentValue({ component_name: "scene_ref" })?.value;
+        return scene_uuid && scene_uuid !== NIL_UUID ? scene_uuid : null;
+    }
+
+    /**
+     * Another scene brings other children: those of the previous one are gone, its own remain.
+     */
+    #checkReferencedScene({ emitter }: { emitter: Events.Emitter | null }): void {
+        if (this._referenced_scene === this.#referenced_scene) {
+            return;
+        }
+        this.#referenced_scene = this._referenced_scene;
+        this._are_children_read = false;
+        this.#scene._onReferencedSceneChanged({ entity: this, emitter });
     }
 
     /**
@@ -593,6 +694,7 @@ export class Entity extends EntityComponents {
         { dispatch_event: false; emitter?: undefined } | { dispatch_event: true; emitter: Events.Emitter | null }
     )): void {
         this.#applyComponents({ components, deleted_components });
+        this.#checkReferencedScene({ emitter: emitter ?? null });
 
         if (dispatch_event) {
             this._dispatchEvent(
@@ -669,6 +771,7 @@ export class Entity extends EntityComponents {
         }
         this.#dirty_components.add(component_name);
         this.#scene._entity_registry._addDirtyEntity({ entity: this });
+        this.#checkReferencedScene({ emitter: null });
         if (is_new === undefined) {
             is_new = this._unsafeGetComponentValue({ component_name }) === undefined;
         }
@@ -688,6 +791,7 @@ export class Entity extends EntityComponents {
     _markComponentAsDeleted({ component_name }: { component_name: ComponentName }): void {
         this.#deleted_components.add(component_name);
         this.#scene._entity_registry._addDirtyEntity({ entity: this });
+        this.#checkReferencedScene({ emitter: null });
         this._dispatchEvent(
             new EntityUpdatedEvent({
                 emitter: null,

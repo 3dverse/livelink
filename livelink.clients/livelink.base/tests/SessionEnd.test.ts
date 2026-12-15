@@ -98,6 +98,18 @@ describe("once the session ended", () => {
         await expect(livelink.scene.highlightEntities({ entities: [] })).rejects.toThrow(SESSION_ENDED);
     });
 
+    it("warns of the changes it could not send before it reads children", async () => {
+        const registry = livelink.scene._entity_registry;
+        const changes = [{} as UpdateEntityCommand];
+        vi.spyOn(registry, "_flushDirtyEntities").mockReturnValue(changes);
+        vi.spyOn(registry, "_flushPersistentEntities").mockReturnValue(changes);
+
+        await livelink._sendChanges();
+
+        expect(EndedCore.instance.calls).toEqual(["updateEntities", "broadcastEntities"]);
+        expect(console.warn).toHaveBeenCalledWith(expect.any(String), new Error(SESSION_ENDED));
+    });
+
     // Bug: nothing caught these rejections either. Vitest fails the run for one left unhandled.
     it("warns of an entity it could not show or hide", async () => {
         const entity = livelink.scene["_instantiateEntity"]({

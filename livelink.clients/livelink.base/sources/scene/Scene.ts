@@ -17,7 +17,7 @@ import type {
 
 //------------------------------------------------------------------------------
 import type { LivelinkInstance } from "../LivelinkInstance";
-import { Entity } from "./Entity";
+import { Entity, NIL_UUID } from "./Entity";
 import { compute_rpn } from "./Filters";
 import { EntityRegistry } from "./EntityRegistry";
 import { ScriptEventReceived } from "./ScriptEvents";
@@ -83,6 +83,9 @@ export interface SceneEntityInterface<EntityType extends Entity = Entity> {
 
     /** @internal */
     _onEntityReparented(): void;
+
+    /** @internal */
+    _onReferencedSceneChanged(params: { entity: EntityType; emitter: Events.Emitter | null }): void;
 
     /**
      * @internal
@@ -248,7 +251,7 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
             delete_on_client_disconnection: options?.delete_on_client_disconnection ?? false,
             is_transient: true,
         });
-        const entity = this._instantiateEntity({ parent, components: entity_cores[0], options });
+        const entity = this.#addCreatedEntity({ parent, components: entity_cores[0], options });
         this._dispatchEvent(new EntitiesCreatedEvent({ entities: [entity], emitter: null }));
         return entity;
     }
@@ -277,8 +280,12 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
             is_transient: true,
         });
 
-        //TODO: compute each entity's parent
-        const entities = entity_cores.map(components => this._instantiateEntity({ parent: null, components, options }));
+        // The server leaves out those it refuses: the lineage it answers tells the parent of each.
+        const entities: Array<EntityType> = [];
+        for (const components of entity_cores) {
+            const parent = await this.#findParent(components.lineage);
+            entities.push(this.#addCreatedEntity({ parent, components, options }));
+        }
         this._dispatchEvent(new EntitiesCreatedEvent({ entities, emitter: null }));
         return entities;
     }
@@ -299,14 +306,7 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
         entity_uuid: UUID;
         linkage?: Array<UUID>;
     }): Promise<EntityType | null> {
-        const foundEntity = this._entity_registry
-            .find({ entity_euid: entity_uuid })
-            .find(
-                entity =>
-                    (entity.lineage?.value?.length ?? 0) === linkage.length &&
-                    (entity.lineage?.value ?? []).every((uuid, i) => uuid === linkage[i]),
-            );
-
+        const foundEntity = this.#findRegisteredEntity({ entity_uuid, linkage });
         if (foundEntity) {
             return foundEntity;
         }
@@ -321,6 +321,33 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
         }
 
         return this.#resolveEntityResponse(entity_reponses[0]);
+    }
+
+    /**
+     *
+     */
+    #findRegisteredEntity({
+        entity_uuid,
+        linkage,
+    }: {
+        entity_uuid: UUID;
+        linkage: Array<UUID>;
+    }): EntityType | undefined {
+        return this._entity_registry
+            .find({ entity_euid: entity_uuid })
+            .find(
+                entity =>
+                    (entity.lineage?.value?.length ?? 0) === linkage.length &&
+                    (entity.lineage?.value ?? []).every((uuid, i) => uuid === linkage[i]),
+            );
+    }
+
+    /**
+     * The parent a lineage names, read from the server if not met yet.
+     */
+    async #findParent(lineage: Partial<Components.Lineage> | undefined): Promise<EntityType | null> {
+        const parent = parentNamedBy(lineage);
+        return parent && (await this.findEntity(parent));
     }
 
     /**
@@ -358,13 +385,7 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
     async deleteEntities({ entities }: { entities: Array<EntityType> }): Promise<void> {
         await this.#core.deleteEntities({ entity_uuids: entities.map(e => e.id) });
 
-        for (const entity of entities) {
-            this._entity_registry.remove({ entity });
-        }
-
-        this._dispatchEvent(
-            new EntitiesDeletedEvent({ entity_ids: entities.map(entity => entity.rtid), emitter: null }),
-        );
+        this._dispatchEvent(new EntitiesDeletedEvent({ entity_ids: this.#removeBranches(entities), emitter: null }));
     }
 
     /**
@@ -518,12 +539,72 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
      * @internal
      */
     async _getChildren({ entity }: { entity: EntityType }): Promise<Array<EntityType>> {
-        const children_components = await this.#core.getChildren({ entity_rtid: entity.rtid });
-        return children_components.map(
-            components =>
-                this._entity_registry.get({ entity_rtid: components.euid.rtid }) ??
-                this._instantiateEntity({ parent: entity, components }),
+        while (!entity._are_children_read && this.#isRegistered(entity)) {
+            const referenced_scene = entity._referenced_scene;
+            // The server has to know the scene_ref this client set to answer the children it brings.
+            await this.#instance._sendChanges();
+            const children_components = await this.#core.getChildren({ entity_rtid: entity.rtid });
+
+            if (this.#isRegistered(entity) && entity._referenced_scene === referenced_scene) {
+                const children = children_components.map(components =>
+                    this.#getOrInstantiateEntity({ parent: entity, components }),
+                );
+                // Found while the server still had the previous scene.
+                this.#removeBroughtChildren({ entity, kept: children, emitter: null });
+                entity._onChildrenRead({ children });
+            }
+        }
+
+        return this.#isRegistered(entity) ? (entity._children as Array<EntityType>) : [];
+    }
+
+    #isRegistered(entity: EntityType): boolean {
+        return this._entity_registry.get({ entity_rtid: entity.rtid }) === entity;
+    }
+
+    #getOrInstantiateEntity(params: {
+        parent: EntityType | null;
+        components: EntityCore;
+        options?: EntityCreationOptions;
+    }): EntityType {
+        return (
+            this._entity_registry.get({ entity_rtid: params.components.euid.rtid }) ?? this._instantiateEntity(params)
         );
+    }
+
+    /**
+     * An entity just created has no children but those the scene it references brings.
+     */
+    #addCreatedEntity(params: {
+        parent: EntityType | null;
+        components: EntityCore;
+        options?: EntityCreationOptions;
+    }): EntityType {
+        const entity = this.#getOrInstantiateEntity(params);
+        entity._are_children_read = entity._referenced_scene === null;
+        return entity;
+    }
+
+    /**
+     * Remove entities from the scene, with all those under them.
+     *
+     * @returns The ids of the entities removed.
+     */
+    #removeBranches(entities: Array<EntityType>): Array<RTID> {
+        const removed: Array<RTID> = [];
+        for (const entity of entities) {
+            if (!this.#isRegistered(entity)) {
+                continue; // Removed already, with one above it.
+            }
+            for (const one of entity._collectBranch() as Array<EntityType>) {
+                if (this.#isRegistered(one)) {
+                    this._entity_registry.remove({ entity: one });
+                    removed.push(one.rtid);
+                }
+            }
+            entity._leaveParent();
+        }
+        return removed;
     }
 
     /**
@@ -575,7 +656,7 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
                 parent_rtid !== 0n ? await this._findEntity({ entity_rtid: parent_rtid }) : null;
 
             for (const entity of children) {
-                entities.push(this._instantiateEntity({ parent, components: entity }));
+                entities.push(this.#addCreatedEntity({ parent, components: entity }));
             }
         }
 
@@ -590,21 +671,13 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
         deleted_entity_rtids,
         emitter,
     }: Events.EntitiesDeletedEvent): void => {
-        const entity_ids = Array<RTID>();
-        for (const entity_euid of deleted_entity_euids) {
-            const entities = this._entity_registry._removeAll({ entity_euid });
-            for (const entity of entities) {
-                entity_ids.push(entity.rtid);
-            }
-        }
-
-        for (const entity_rtid of deleted_entity_rtids) {
-            const entity = this._entity_registry.get({ entity_rtid });
-            if (entity) {
-                entity_ids.push(entity.rtid);
-                this._entity_registry.remove({ entity });
-            }
-        }
+        const deleted = [
+            ...deleted_entity_euids.flatMap(entity_euid => this._entity_registry.find({ entity_euid })),
+            ...deleted_entity_rtids
+                .map(entity_rtid => this._entity_registry.get({ entity_rtid }))
+                .filter(entity => entity !== null),
+        ];
+        const entity_ids = this.#removeBranches(deleted);
 
         this._dispatchEvent(new EntitiesDeletedEvent({ entity_ids, emitter: this._resolveEmitter(emitter) }));
     };
@@ -627,15 +700,15 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
 
         if (entities.length === 0) {
             console.log("Received an update for an undiscovered entity", entity_euid);
+            if (updated_components.lineage && this.#isParentRead(updated_components.lineage)) {
+                this.findEntity({ entity_uuid: entity_euid }).catch(warnOfUnreadMove);
+            }
             return;
         }
 
         for (const entity of entities) {
             if (updated_components.lineage) {
-                this.#onEntityReparentedByEuid({
-                    entity,
-                    new_parent_euid: updated_components.lineage.parentUUID ?? null,
-                });
+                this.#moveEntity({ entity, lineage: { ...entity.lineage, ...updated_components.lineage } });
             }
 
             entity._applyComponentsUpdate({
@@ -648,6 +721,35 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
     }
 
     /**
+     * Whether the children of the parent a lineage names are expected to be all known: the root
+     * entities always are.
+     */
+    #isParentRead(lineage: Partial<Components.Lineage>): boolean {
+        const parent = parentNamedBy(lineage);
+        return parent === null || this.#findRegisteredEntity(parent)?._are_children_read === true;
+    }
+
+    /**
+     * Give an entity the parent its new lineage names: at once, unless it has to be read.
+     */
+    #moveEntity({ entity, lineage }: { entity: EntityType; lineage: Partial<Components.Lineage> }): void {
+        const named = parentNamedBy(lineage);
+        const parent = named && this.#findRegisteredEntity(named);
+        if (parent !== undefined) {
+            entity._set_parent(parent);
+            return;
+        }
+
+        entity._leaveParent();
+        this.#findParent(lineage).then(read_parent => {
+            const was_moved_since = entity.lineage?.parentUUID !== lineage.parentUUID;
+            if (this.#isRegistered(entity) && !was_moved_since) {
+                entity._set_parent(read_parent);
+            }
+        }, warnOfUnreadMove);
+    }
+
+    /**
      * @internal
      */
     _onEntityReparented = (): void => {
@@ -655,36 +757,35 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
     };
 
     /**
+     * @internal
      *
+     * The entities the previous scene brought are gone.
      */
-    #onEntityReparentedByEuid = async ({
+    _onReferencedSceneChanged({ entity, emitter }: { entity: EntityType; emitter: Events.Emitter | null }): void {
+        this.#removeBroughtChildren({ entity, kept: [], emitter });
+    }
+
+    /**
+     * Remove the children brought by a scene the entity references, or referenced.
+     */
+    #removeBroughtChildren({
         entity,
-        new_parent_euid,
+        kept,
+        emitter,
     }: {
         entity: EntityType;
-        new_parent_euid: UUID | null;
-    }): Promise<void> => {
-        if (!new_parent_euid) {
-            entity._set_parent(null);
-            return;
+        kept: Array<EntityType>;
+        emitter: Events.Emitter | null;
+    }): void {
+        const kept_children = new Set(kept);
+        const brought = (entity._children as Array<EntityType>).filter(
+            child => child.lineage?.value?.at(-1) === entity.id && !kept_children.has(child),
+        );
+        const entity_ids = this.#removeBranches(brought);
+        if (entity_ids.length > 0) {
+            this._dispatchEvent(new EntitiesDeletedEvent({ entity_ids, emitter: this._resolveEmitter(emitter) }));
         }
-
-        const parent_entities = await this.findEntities({ entity_uuid: new_parent_euid });
-        const entityLineage = entity.lineage;
-        if (!entityLineage) {
-            entity._set_parent(parent_entities[0] ?? null);
-            return;
-        }
-
-        const parentEntity = parent_entities.find(parent => {
-            if (!parent.lineage) {
-                return false;
-            }
-            return parent.lineage.value.every((linkerEUID, i) => linkerEUID === entityLineage.value[i]);
-        });
-
-        entity._set_parent(parentEntity ?? null);
-    };
+    }
 
     /**
      * @internal
@@ -816,12 +917,13 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
 
     /**
      * Get scene information such as the entity count, triangle count,
-     * and scene bounding box.
+     * and scene bounding box, as the scene was loaded, and its root entities as they are now.
      *
      * @returns The scene info.
      */
     async getInfo(): Promise<SceneInfo<EntityType>> {
-        return this.#scene_info_promise.promise;
+        const info = await this.#scene_info_promise.promise;
+        return { ...info, root_entities: [...this._entity_registry.all()].filter(({ parent }) => parent === null) };
     }
 
     /**
@@ -937,6 +1039,25 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
             root_entities: root_entities,
         });
     };
+}
+
+/**
+ * The entity a lineage names as the parent, null for a root entity. One a referenced scene brings
+ * without a parent in that scene is under the entity referencing it.
+ */
+function parentNamedBy({ parentUUID = NIL_UUID, value: linkage = [] }: Partial<Components.Lineage> = {}): {
+    entity_uuid: UUID;
+    linkage: Array<UUID>;
+} | null {
+    if (parentUUID !== NIL_UUID) {
+        return { entity_uuid: parentUUID, linkage };
+    }
+    const linker_uuid = linkage.at(-1);
+    return linker_uuid ? { entity_uuid: linker_uuid, linkage: linkage.slice(0, -1) } : null;
+}
+
+function warnOfUnreadMove(error: unknown): void {
+    console.warn("Could not read an entity another client moved, or its new parent", error);
 }
 
 /**

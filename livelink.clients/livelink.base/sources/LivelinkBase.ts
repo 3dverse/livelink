@@ -826,11 +826,24 @@ export abstract class LivelinkBase<
      *
      */
     #broadcastEntities = (): void => {
-        const update_commands = this.scene._entity_registry._flushPersistentEntities();
-        if (update_commands.length > 0) {
-            this.#core.updateEntities({ update_commands, persist: true }).catch(this.#warnOfUnsentUpdates);
-        }
+        this.#sendPersistentEntityUpdates().catch(this.#warnOfUnsentUpdates);
     };
+
+    #sendPersistentEntityUpdates(): Promise<void> {
+        const update_commands = this.scene._entity_registry._flushPersistentEntities();
+        return update_commands.length > 0
+            ? this.#core.updateEntities({ update_commands, persist: true })
+            : Promise.resolve();
+    }
+
+    /**
+     * @internal
+     */
+    async _sendChanges(): Promise<void> {
+        await Promise.all([this.#sendEntityUpdates(), this.#sendPersistentEntityUpdates()]).catch(
+            this.#warnOfUnsentUpdates,
+        );
+    }
 
     /**
      *

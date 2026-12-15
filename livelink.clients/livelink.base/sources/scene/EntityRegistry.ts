@@ -134,23 +134,6 @@ export class EntityRegistry<EntityType extends Entity = Entity> {
     /**
      * @internal
      */
-    _removeAll({ entity_euid }: { entity_euid: UUID }): Array<EntityType> {
-        const entities = this.#entity_euid_lut.get(entity_euid);
-        if (!entities) {
-            return [];
-        }
-
-        this.#entity_euid_lut.delete(entity_euid);
-        for (const entity of entities) {
-            this.#removeEntity({ entity });
-        }
-
-        return entities;
-    }
-
-    /**
-     * @internal
-     */
     _addDirtyEntity({ entity }: { entity: EntityType }): void {
         this.#dirty_entities.add(entity);
     }

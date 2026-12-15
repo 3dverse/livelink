@@ -62,23 +62,6 @@ describe("multi-instance (shared EUID)", () => {
         expect(registry.get({ entity_rtid: a.rtid })).toBeNull();
         expect(registry.get({ entity_rtid: b.rtid })).toBe(b);
     });
-
-    it("_removeAll removes every instance of a given EUID", () => {
-        const euid = crypto.randomUUID() as UUID;
-        const linkerA = crypto.randomUUID() as UUID;
-        const linkerB = crypto.randomUUID() as UUID;
-        makeLinkedEntities(scene, euid, [[linkerA], [linkerB]]);
-
-        const removed = registry._removeAll({ entity_euid: euid });
-
-        expect(removed).toHaveLength(2);
-        expect(registry.find({ entity_euid: euid })).toHaveLength(0);
-    });
-
-    it("_removeAll returns empty array for an unknown EUID", () => {
-        const removed = registry._removeAll({ entity_euid: "00000000-0000-0000-0000-000000000000" });
-        expect(removed).toHaveLength(0);
-    });
 });
 
 // ---------------------------------------------------------------------------
@@ -258,28 +241,5 @@ describe("broadcast accumulation", () => {
         registry.remove({ entity });
 
         expect(registry._flushDirtyEntities()).toHaveLength(0);
-    });
-
-    it("_removeAll clears dirty entities for the removed EUID", () => {
-        const euid = crypto.randomUUID() as UUID;
-        const [a, b] = makeLinkedEntities(scene, euid, [[crypto.randomUUID() as UUID], [crypto.randomUUID() as UUID]]);
-        a.debug_name = { value: "a" };
-        b.debug_name = { value: "b" };
-
-        registry._removeAll({ entity_euid: euid });
-
-        expect(registry._flushDirtyEntities()).toHaveLength(0);
-    });
-
-    it("_removeAll clears persist entries for the removed EUID", () => {
-        const euid = crypto.randomUUID() as UUID;
-        const [a, b] = makeLinkedEntities(scene, euid, [[crypto.randomUUID() as UUID], [crypto.randomUUID() as UUID]]);
-        a.debug_name = { value: "a" };
-        b.debug_name = { value: "b" };
-        registry._flushDirtyEntities();
-
-        registry._removeAll({ entity_euid: euid });
-
-        expect(registry._flushPersistentEntities()).toHaveLength(0);
     });
 });
