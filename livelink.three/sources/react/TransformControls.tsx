@@ -16,13 +16,13 @@ import { ThreeOverlayContext } from "./ThreeOverlayProvider";
 //------------------------------------------------------------------------------
 /**
  * three's TransformControls on entities: on one, or on several, which turn and scale around the pivot
- * chosen, `center` by default.
+ * chosen, `active` by default: the origin of the entity controlled, or of the last one of several.
  */
 export function TransformControlsComponent(
     {
         controlledEntity = null,
         controlledEntities,
-        pivot = "center",
+        pivot = "active",
         cameraController,
         setDragging,
         onDragCancel,
