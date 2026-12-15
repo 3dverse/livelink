@@ -4,6 +4,7 @@ import { ViewportContext } from "@3dverse/livelink-react";
 
 import type { CameraController, Entity, EntityUpdatedEvent } from "@3dverse/livelink";
 import { getDraggedPoses, getPivotPose, getTopmost, type GizmoPivot, type GizmoTarget } from "../gizmo/pivot";
+import { ignoreForeignPresses } from "../gizmo/presses";
 import type {
     TransformControls as TransformController,
     TransformControlsEventMap,
@@ -62,11 +63,20 @@ export function TransformControlsComponent(
 
         viewport.dom_element.addEventListener("pointermove", redrawHandler);
 
+        const stopIgnoringPresses = ignoreForeignPresses({
+            element: viewport.dom_element,
+            ownsPress: target =>
+                target === viewport.dom_element ||
+                viewport.overlay_dom_elements.some(element => element.contains(target as Node)),
+            controls,
+        });
+
         setControls(controls);
         overlay.scene.add(controls.getHelper());
 
         return () => {
             viewport.dom_element.removeEventListener("pointermove", redrawHandler);
+            stopIgnoringPresses();
             overlay.scene.remove(controls.getHelper());
             controls.dispose();
         };
