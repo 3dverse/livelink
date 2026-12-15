@@ -312,6 +312,8 @@ function styleMaterial({ name, material, style }: { name: string; material: Hand
         case "YZ":
         case "XZ":
             setLook({ material, opacity: opacities.planes });
+            // The squares are flat: seen from behind too.
+            material.side = THREE.DoubleSide;
             break;
         case "XYZ":
             setLook({ material, color: colors.active, opacity: opacities.center });
