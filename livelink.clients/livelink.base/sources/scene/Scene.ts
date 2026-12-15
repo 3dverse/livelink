@@ -375,6 +375,9 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
      * @param params.keep_old_selection - Whether to keep the old selection or not.
      *
      * @returns A promise that resolves when the message is sent.
+     *
+     * @throws If the client joined as a headless client: a highlight shows in the frames of the
+     * client asking for it only.
      */
     async highlightEntities({
         entities,
@@ -383,7 +386,11 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
         entities: Array<EntityType>;
         keep_old_selection?: boolean;
     }): Promise<void> {
-        this.#core.highlightEntities({
+        if (this.#instance._isHeadless()) {
+            throw new Error("A headless client renders nothing: join with is_headless: false to highlight.");
+        }
+
+        await this.#core.highlightEntities({
             highlightEntitiesMessage: {
                 entities: entities.map(e => e.rtid),
                 keep_old_selection,
@@ -538,7 +545,9 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
      * @internal
      */
     async _setEntityVisibility({ entity_rtid, is_visible }: { entity_rtid: RTID; is_visible: boolean }): Promise<void> {
-        return this.#core.setEntityVisibility({ entity_rtid, is_visible });
+        await this.#core.setEntityVisibility({ entity_rtid, is_visible }).catch((error: unknown) => {
+            console.warn("Could not show or hide the entity", error);
+        });
     }
 
     /**
