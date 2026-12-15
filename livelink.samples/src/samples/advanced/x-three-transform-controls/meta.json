@@ -1,4 +1,4 @@
 {
   "title": "Three.js Transform Controls",
-  "summary": "A gizmo drawn with three.js to move, rotate and scale an entity, with snapping, graduations and surface placement."
+  "summary": "A gizmo drawn with three.js to move, rotate and scale entities, one or several around a pivot, with snapping, graduations and surface placement."
 }

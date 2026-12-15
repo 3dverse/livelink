@@ -19,6 +19,7 @@ import {
     Gizmo,
     ThreeOverlay,
     type GizmoMode,
+    type GizmoPivot,
     type GizmoSpace,
     type PartialGizmoOptions,
     type TransformController,
@@ -60,13 +61,23 @@ function AppLayout() {
         entity: Entity;
     } | null>();
     const [isDragging, setDragging] = useState(false);
-    const [selectedEntity, setSelectedEntity] = useState<Entity | null>(null);
+    const [selectedEntities, setSelectedEntities] = useState<Entity[]>([]);
+    const selectedEntity =
+        selectedEntities[selectedEntities.length - 1] ?? null;
+    const isAdding = useRef(false);
     const [reparentingEntity, setReparentingEntity] = useState<Entity | null>(
         null,
     );
     const [mode, setMode] = useState<GizmoMode>("translate");
     const [space, setSpace] = useState<GizmoSpace>("world");
     const options = useGizmoOptions();
+    const { pivot } = useControls({
+        pivot: {
+            label: "Pivot",
+            value: "center" as GizmoPivot,
+            options: ["center", "active", "individual"] as GizmoPivot[],
+        },
+    });
 
     //--------------------------------------------------------------------------
     const cameraControllerRef = useRef<DefaultCameraController>(null);
@@ -80,11 +91,33 @@ function AppLayout() {
 
     //--------------------------------------------------------------------------
     useEffect(() => {
+        const onPointerDown = (event: PointerEvent) => {
+            isAdding.current = event.shiftKey;
+        };
+        window.addEventListener("pointerdown", onPointerDown, {
+            capture: true,
+        });
+        return () => {
+            window.removeEventListener("pointerdown", onPointerDown, {
+                capture: true,
+            });
+        };
+    }, []);
+
+    //--------------------------------------------------------------------------
+    useEffect(() => {
         if (!pickedEntity) {
             return;
         }
 
-        setSelectedEntity(pickedEntity.entity);
+        const entity = pickedEntity.entity;
+        setSelectedEntities(selected =>
+            !isAdding.current
+                ? [entity]
+                : selected.includes(entity)
+                  ? selected.filter(kept => kept !== entity)
+                  : [...selected, entity],
+        );
     }, [pickedEntity]);
 
     //--------------------------------------------------------------------------
@@ -128,7 +161,7 @@ function AppLayout() {
                     break;
 
                 case "escape":
-                    setSelectedEntity(null);
+                    setSelectedEntities([]);
                     break;
             }
         };
@@ -151,6 +184,8 @@ function AppLayout() {
                         <br />
                         "Q" toggle world/local space | "Shift" invert snapping
                         <br />
+                        "Shift" + click to add to the selection or take away
+                        <br />
                         "Ctrl" + drag the center to place on surfaces
                         <br />
                         "X" toggle X | "Y" toggle Y | "Z" toggle Z
@@ -171,7 +206,8 @@ function AppLayout() {
                 <ThreeOverlay scene={scene}>
                     <Gizmo
                         ref={transformControllerRef}
-                        controlledEntity={selectedEntity}
+                        controlledEntities={selectedEntities}
+                        pivot={pivot}
                         cameraController={cameraControllerRef.current}
                         mode={mode}
                         space={space}
