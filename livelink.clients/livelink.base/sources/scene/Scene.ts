@@ -361,6 +361,10 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
         for (const entity of entities) {
             this._entity_registry.remove({ entity });
         }
+
+        this._dispatchEvent(
+            new EntitiesDeletedEvent({ entity_ids: entities.map(entity => entity.rtid), emitter: null }),
+        );
     }
 
     /**

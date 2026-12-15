@@ -696,10 +696,8 @@ export class IngestionPipeline {
     /**
      * Apply one entry's update to its entity: component patches, or a whole-entity directive.
      *
-     * A `"delete"` drops the id from the resolver explicitly: `Scene.deleteEntities` does not
-     * announce a deletion the client performed itself (it empties its registry, so the server's echo
-     * then matches nothing), so the resolver's `on-entities-deleted` listener — which does cover
-     * deletions by *other* clients — never fires for this one.
+     * A `"delete"` drops the id from the resolver explicitly: the resolver's `on-entities-deleted`
+     * listener drops the resolved entity, but not a production in flight for the same id.
      */
     async #applyUpdate({
         scene,

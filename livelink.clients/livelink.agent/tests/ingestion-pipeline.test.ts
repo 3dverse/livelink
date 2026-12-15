@@ -564,8 +564,7 @@ describe("IngestionPipeline entity directives", () => {
         expect(scene.deleted).toHaveLength(1);
         expect(pipeline.stats?.directives_applied).toBe(1);
 
-        // The scene announces nothing for a deletion this client performed, so the pipeline drops
-        // the resolution itself — otherwise the id would stay bound to a dead entity forever.
+        // The resolution is dropped with the entity, or the id would stay bound to a dead entity.
         await pipeline.ingest(event("mqtt", { id: "agv-1" }));
         expect(scene.spawned).toHaveLength(2);
     });
