@@ -207,7 +207,6 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
         components: EntityCore;
         options?: EntityCreationOptions;
         is_visible?: boolean;
-        children_rtid?: Array<RTID>;
     }): EntityType;
 
     /**
@@ -635,14 +634,7 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
      * @internal
      */
     _onEntityVisibilityChanged = ({ entity_rtid, is_visible }: Events.EntityVisibilityChangedEvent): void => {
-        const entity = this._entity_registry.get({ entity_rtid });
-        if (entity) {
-            entity._onVisibilityChanged({ is_visible });
-
-            for (const child_rtid of entity.children_rtid) {
-                this._setEntityVisibility({ entity_rtid: child_rtid, is_visible });
-            }
-        }
+        this._entity_registry.get({ entity_rtid })?._onVisibilityChanged({ is_visible });
     };
 
     /**
@@ -855,7 +847,6 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
             parent,
             components: entity_response.components,
             is_visible: entity_response.is_visible,
-            children_rtid: entity_response.children_rtid,
         });
     };
 
@@ -874,7 +865,6 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
                     parent: current_parent,
                     components: ancestor.components,
                     is_visible: ancestor.is_visible,
-                    children_rtid: ancestor.children_rtid,
                 });
             }
         }
@@ -1074,14 +1064,12 @@ export class Scene extends SceneBase<Entity> {
         components,
         options,
         is_visible = true,
-        children_rtid = [],
     }: {
         parent: Entity | null;
         components: EntityCore;
         options?: EntityCreationOptions;
         is_visible?: boolean;
-        children_rtid?: Array<RTID>;
     }): Entity {
-        return new Entity({ scene: this, parent, components, options, is_visible, children_rtid });
+        return new Entity({ scene: this, parent, components, options, is_visible });
     }
 }

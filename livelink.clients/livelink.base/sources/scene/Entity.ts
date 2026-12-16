@@ -91,11 +91,6 @@ export class Entity extends EntityComponents {
     /**
      *
      */
-    #children_rtid: Array<RTID> = [];
-
-    /**
-     *
-     */
     #parent: Entity | null = null;
 
     /**
@@ -123,13 +118,6 @@ export class Entity extends EntityComponents {
         local_transform: () => this._unsafeGetComponentValue({ component_name: "local_transform" }),
         parent: (): EntityTransform | null => (this.#parent === null ? null : this.#parent.#transform),
     });
-
-    /**
-     * @internal
-     */
-    get children_rtid(): Array<RTID> {
-        return this.#children_rtid;
-    }
 
     /**
      * @internal
@@ -182,12 +170,11 @@ export class Entity extends EntityComponents {
     }
 
     /**
-     * Set whether the entity is visible.
+     * Set whether the entity is visible, and all those under it with it.
      */
     set is_visible(is_visible: boolean) {
         this.#scene._setEntityVisibility({ entity_rtid: this.rtid, is_visible });
-        this.#is_visible = is_visible;
-        this._dispatchEvent(new EntityVisibilityChangedEvent({ is_visible, change_source: "local" }));
+        this.#applyVisibility({ is_visible, change_source: "local" });
     }
 
     /**
@@ -288,20 +275,17 @@ export class Entity extends EntityComponents {
         components,
         options,
         is_visible = true,
-        children_rtid = [],
     }: {
         scene: SceneEntityInterface;
         parent: Entity | null;
         components: EntityCore;
         options?: EntityCreationOptions;
         is_visible?: boolean;
-        children_rtid?: Array<RTID>;
     }) {
         super({ euid: components.euid });
 
         this.#scene = scene;
         this.#is_visible = is_visible;
-        this.#children_rtid = children_rtid;
         // Call the private (non-virtual) applier so subclasses don't run overridden hooks before
         // their own fields are initialized.
         this.#applyComponents({ components });
@@ -814,8 +798,29 @@ export class Entity extends EntityComponents {
      * @internal
      */
     _onVisibilityChanged({ is_visible }: { is_visible: boolean }): void {
-        this.#is_visible = is_visible;
-        this._dispatchEvent(new EntityVisibilityChangedEvent({ is_visible, change_source: "external" }));
+        this.#applyVisibility({ is_visible, change_source: "external" });
+    }
+
+    /**
+     * As the server does, which tells the entity shown or hidden only: those under it follow,
+     * unless they override another.
+     */
+    #applyVisibility({
+        is_visible,
+        change_source,
+    }: {
+        is_visible: boolean;
+        change_source: EntityVisibilityChangedEvent["change_source"];
+    }): void {
+        const changed = this._collectBranch().filter(
+            entity => entity === this || (entity.#is_visible !== is_visible && !entity.overrider),
+        );
+        for (const entity of changed) {
+            entity.#is_visible = is_visible;
+        }
+        for (const entity of changed) {
+            entity._dispatchEvent(new EntityVisibilityChangedEvent({ is_visible, change_source }));
+        }
     }
 
     /**

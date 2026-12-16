@@ -1,5 +1,5 @@
 //------------------------------------------------------------------------------
-import type { EntityCore, RTID } from "@3dverse/livelink.core";
+import type { EntityCore } from "@3dverse/livelink.core";
 import { SceneBase, type EntityCreationOptions } from "@livelink.base/scene/Scene";
 
 //------------------------------------------------------------------------------
@@ -23,14 +23,12 @@ export class Scene extends SceneBase<Entity> {
         components,
         options,
         is_visible = true,
-        children_rtid = [],
     }: {
         parent: Entity | null;
         components: EntityCore;
         options?: EntityCreationOptions;
         is_visible?: boolean;
-        children_rtid?: Array<RTID>;
     }): Entity {
-        return new Entity({ scene: this, parent, components, options, is_visible, children_rtid });
+        return new Entity({ scene: this, parent, components, options, is_visible });
     }
 }

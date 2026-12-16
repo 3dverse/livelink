@@ -1,5 +1,5 @@
 //------------------------------------------------------------------------------
-import type { EntityCore, Quat, RTID, Vec3 } from "@3dverse/livelink.core";
+import type { EntityCore, Quat, Vec3 } from "@3dverse/livelink.core";
 import type { EntityCreationOptions, SceneEntityInterface } from "@livelink.base/scene/Scene";
 import type { Transform } from "@livelink.base/scene/Transform";
 
@@ -56,14 +56,12 @@ export class Entity extends EntityComponentsProxy {
         components,
         options,
         is_visible = true,
-        children_rtid = [],
     }: {
         scene: SceneEntityInterface;
         parent: Entity | null;
         components: EntityCore;
         options?: EntityCreationOptions;
         is_visible?: boolean;
-        children_rtid?: Array<RTID>;
     }) {
         super({
             scene,
@@ -71,7 +69,6 @@ export class Entity extends EntityComponentsProxy {
             components,
             options,
             is_visible,
-            children_rtid,
         });
 
         // Browser entities always have a local transform, stored without being flagged.

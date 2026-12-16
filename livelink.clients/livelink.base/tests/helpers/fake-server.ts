@@ -158,6 +158,11 @@ export class FakeServer {
             });
     }
 
+    async setEntityVisibility({ entity_rtid, is_visible }: { entity_rtid: RTID; is_visible: boolean }): Promise<void> {
+        const node = this.#nodes().find(({ core }) => core.euid.rtid === entity_rtid)!;
+        this.requests.push(`${is_visible ? "show" : "hide"} ${node.core.debug_name!.value}`);
+    }
+
     sanitizeComponentValue({ value }: { value: unknown }): unknown {
         return value;
     }
