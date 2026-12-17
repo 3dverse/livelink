@@ -1,5 +1,26 @@
 # @3dverse/livelink-three
 
+## 0.2.18
+
+### Patch Changes
+
+- fix(livelink.three): keep the transform controls at the origin of their entity by default
+- feat(livelink.three): move several entities with the gizmo, around a pivot
+- feat(livelink.three): cancel a gizmo drag with Escape or the right button
+- fix(livelink.three): ship the transform controls types in dist
+- fix(livelink.three): let buttons over the viewport take their clicks with a gizmo shown
+- fix(livelink.three): show the gizmo's plane handles from behind
+- feat(livelink.three): add a configurable transform gizmo
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @3dverse/livelink@0.9.4
+  - @3dverse/livelink-react@0.3.1
+
 ## 0.2.17
 
 ### Patch Changes

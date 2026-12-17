@@ -1,5 +1,23 @@
 # @3dverse/livelink-agent
 
+## 0.6.5
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
+  - fix(livelink.base): show and hide the entities under the one changed
+  - fix(livelink.base): keep the hierarchy current as entities change
+  - fix(livelink.base): handle the updates and highlights the core rejects
+  - fix(livelink.base): tell the entities a client deletes itself
+  - chore: require the core 1.1.23
+  - chore: declare the dependencies each package uses
+  - refactor(livelink.js): move the browser detection out of livelink.base
+  - Merge branch 'release'
+
+- chore: require the core 1.1.23
+- fix(livelink.base): tell the entities a client deletes itself
+
 ## 0.6.4
 
 ### Patch Changes

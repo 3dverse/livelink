@@ -1,5 +1,20 @@
 # @3dverse/livelink-webxr
 
+## 0.8.6
+
+### Patch Changes
+
+- chore: declare the dependencies each package uses
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @3dverse/livelink@0.9.4
+  - @3dverse/livelink-react@0.3.1
+
 ## 0.8.5
 
 ### Patch Changes
