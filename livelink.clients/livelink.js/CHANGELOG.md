@@ -1,5 +1,26 @@
 # @3dverse/livelink
 
+## 0.9.4
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
+  - fix(livelink.base): show and hide the entities under the one changed
+  - fix(livelink.base): keep the hierarchy current as entities change
+  - fix(livelink.base): handle the updates and highlights the core rejects
+  - fix(livelink.base): tell the entities a client deletes itself
+  - chore: require the core 1.1.23
+  - chore: declare the dependencies each package uses
+  - refactor(livelink.js): move the browser detection out of livelink.base
+  - Merge branch 'release'
+
+- fix(livelink.js): pick only on a click pressed on the viewport
+- fix(livelink.base): show and hide the entities under the one changed
+- refactor(livelink.js): move the browser detection out of livelink.base
+- fix(livelink.base): keep the hierarchy current as entities change
+- chore: require the core 1.1.23
+
 ## 0.9.3
 
 ### Patch Changes

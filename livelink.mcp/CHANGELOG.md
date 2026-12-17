@@ -1,5 +1,11 @@
 # @3dverse/livelink-mcp
 
+## 0.1.5
+
+### Patch Changes
+
+- chore: require the core 1.1.23
+
 ## 0.1.4
 
 ### Patch Changes

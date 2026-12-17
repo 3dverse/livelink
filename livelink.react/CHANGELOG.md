@@ -1,5 +1,18 @@
 # @3dverse/livelink-react
 
+## 0.3.1
+
+### Patch Changes
+
+- chore: declare the dependencies each package uses
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @3dverse/livelink@0.9.4
+
 ## 0.3.0
 
 ### Minor Changes
