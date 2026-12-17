@@ -10,6 +10,7 @@ export type MockScene = Pick<
     | "_entity_registry"
     | "_sanitizeComponentValue"
     | "_onEntityReparented"
+    | "_onReferencedSceneChanged"
     | "_setEntityVisibility"
     | "_resolveEmitter"
     | "_assignClientToScripts"
@@ -63,6 +64,7 @@ export function createMockScene(): { scene: MockScene; registry: EntityRegistry 
             return (value ?? {}) as ComponentType<N>;
         },
         _onEntityReparented: () => {},
+        _onReferencedSceneChanged: () => {},
         _setEntityVisibility: () => Promise.resolve(),
         _resolveEmitter: () => null,
         _assignClientToScripts: () => {},

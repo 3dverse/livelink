@@ -1,4 +1,8 @@
 export * from "./ThreeOverlay";
+export * from "./gizmo/options";
+export type { GizmoPivot } from "./gizmo/pivot";
+export { formatGizmoDrag, formatGizmoStep, type GizmoDrag } from "./gizmo/readout";
+export { applyGizmoStyle } from "./gizmo/style";
 
 //------------------------------------------------------------------------------
 /**

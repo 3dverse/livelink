@@ -801,8 +801,15 @@ export abstract class LivelinkBase<
      * @internal
      */
     _updateEntities(): void {
-        void this.#sendEntityUpdates();
+        this.#sendEntityUpdates().catch(this.#warnOfUnsentUpdates);
     }
+
+    /**
+     * The update loop has no caller to tell that its updates could not be sent.
+     */
+    #warnOfUnsentUpdates = (error: unknown): void => {
+        console.warn("Could not send the updates", error);
+    };
 
     /**
      * Send the entities' changes not sent yet. The core sends them once its editor connection is
@@ -819,17 +826,30 @@ export abstract class LivelinkBase<
      *
      */
     #broadcastEntities = (): void => {
-        const update_commands = this.scene._entity_registry._flushPersistentEntities();
-        if (update_commands.length > 0) {
-            this.#core.updateEntities({ update_commands, persist: true });
-        }
+        this.#sendPersistentEntityUpdates().catch(this.#warnOfUnsentUpdates);
     };
+
+    #sendPersistentEntityUpdates(): Promise<void> {
+        const update_commands = this.scene._entity_registry._flushPersistentEntities();
+        return update_commands.length > 0
+            ? this.#core.updateEntities({ update_commands, persist: true })
+            : Promise.resolve();
+    }
+
+    /**
+     * @internal
+     */
+    async _sendChanges(): Promise<void> {
+        await Promise.all([this.#sendEntityUpdates(), this.#sendPersistentEntityUpdates()]).catch(
+            this.#warnOfUnsentUpdates,
+        );
+    }
 
     /**
      *
      */
     #updateSceneSettings = (): void => {
-        void this.#sendSceneSettingsUpdates();
+        this.#sendSceneSettingsUpdates().catch(this.#warnOfUnsentUpdates);
     };
 
     /**
@@ -848,7 +868,7 @@ export abstract class LivelinkBase<
     #broadcastSceneSettings = (): void => {
         const updated_settings = this.scene._settings._getAndClearSettingsToBroadcast();
         if (Object.keys(updated_settings).length > 0) {
-            this.#core.updateSceneSettings({ updated_settings, persist: true });
+            this.#core.updateSceneSettings({ updated_settings, persist: true }).catch(this.#warnOfUnsentUpdates);
         }
     };
 
@@ -873,7 +893,7 @@ export abstract class LivelinkBase<
         this.#core.addEventListener("on-inactivity-warning", this.session._onInactivityWarning);
         this.#core.addEventListener("on-scene-info-loaded", this.scene._onSceneInfoLoaded);
         this.#core.addEventListener("on-activity-detected", this.session._onActivityDetected);
-        this.#core.addEventListener("on-entities-created", this.scene._onEntitiesCreated);
+        this.#core.addEventListener("on-entities-created", this.#onEntitiesCreated);
         this.#core.addEventListener("on-entities-updated", this.#onEntitiesUpdated);
         this.#core.addEventListener("on-entities-deleted", this.scene._onEntitiesDeleted);
         this.#core.addEventListener("on-entity-visibility-changed", this.scene._onEntityVisibilityChanged);
@@ -894,7 +914,7 @@ export abstract class LivelinkBase<
         this.#core.removeEventListener("on-inactivity-warning", this.session._onInactivityWarning);
         this.#core.removeEventListener("on-scene-info-loaded", this.scene._onSceneInfoLoaded);
         this.#core.removeEventListener("on-activity-detected", this.session._onActivityDetected);
-        this.#core.removeEventListener("on-entities-created", this.scene._onEntitiesCreated);
+        this.#core.removeEventListener("on-entities-created", this.#onEntitiesCreated);
         this.#core.removeEventListener("on-entities-updated", this.#onEntitiesUpdated);
         this.#core.removeEventListener("on-entities-deleted", this.scene._onEntitiesDeleted);
         this.#core.removeEventListener("on-entity-visibility-changed", this.scene._onEntityVisibilityChanged);
@@ -904,6 +924,15 @@ export abstract class LivelinkBase<
         this.#core.removeEventListener("on-clients-disconnected", this.#onClientsDisconnectedEvent);
         this.#core.removeEventListener("on-asset-loading-status-received", this.scene._onAssetLoadingStatusReceived);
     }
+
+    /**
+     *
+     */
+    #onEntitiesCreated = (event: Events.EntitiesCreatedEvent): void => {
+        this.scene._onEntitiesCreated(event).catch((error: unknown) => {
+            console.warn("Could not add the entities created", error);
+        });
+    };
 
     /**
      *

@@ -280,13 +280,10 @@ resolutions against that scene (single in-flight production, warn-once on unreso
   that resolved to nothing, but only when one of the entities that just appeared carries the name (or
   UUID) that id was looking for — an unnarrowed retry would cost a round trip per unresolved id per
   spawn on a scene with a spawning mapping in it. `on-entities-deleted` drops the resolutions
-  pointing at what another client deleted.
+  pointing at what was deleted, by this client or another.
 
-  The one case the scene cannot announce is a deletion **this** client performed: `Scene.deleteEntities`
-  empties its entity registry and dispatches nothing, and the server's echo then matches no registered
-  entity. So the pipeline calls `resolver.forget(id)` itself after a `"delete"` directive — without
-  it, the id would stay bound to a dead entity forever and never respawn. Nothing else needs a manual
-  invalidation.
+  That event says nothing of a resolution still in flight, so the pipeline also calls
+  `resolver.forget(id)` after a `"delete"` directive. Nothing else needs a manual invalidation.
 
 - Ordering caveat: during an entity's creation window, two rapid events for one id may apply out of
   order. Updates functions are synchronous, which keeps steady-state ordering stable.

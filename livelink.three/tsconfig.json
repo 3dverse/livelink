@@ -16,5 +16,6 @@
     "types": []
   },
 
+  "include": ["./sources"],
   "exclude": ["./dist/**/*"]
 }

@@ -167,7 +167,7 @@ export class FakeLivelink {
         return [Math.ceil(width / 8) * 8, Math.ceil(height / 8) * 8];
     });
 
-    codec: "image" = "image";
+    codec = "image" as const;
 
     configureRemoteServer = vi.fn(async ({ codec }: { codec: "image" }) => {
         this.calls.push(`configureRemoteServer:${codec}`);

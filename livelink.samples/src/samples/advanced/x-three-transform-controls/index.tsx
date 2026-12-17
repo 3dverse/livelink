@@ -1,6 +1,7 @@
 //------------------------------------------------------------------------------
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { folder, useControls } from "leva";
 
 //------------------------------------------------------------------------------
 import {
@@ -13,9 +14,15 @@ import {
 } from "@3dverse/livelink-react";
 import { LoadingOverlay } from "@3dverse/livelink-react-ui";
 import {
+    DEFAULT_GIZMO_OPTIONS,
+    GIZMO_SNAP_STEP_CHOICES,
+    Gizmo,
     ThreeOverlay,
+    type GizmoMode,
+    type GizmoPivot,
+    type GizmoSpace,
+    type PartialGizmoOptions,
     type TransformController,
-    TransformControls,
 } from "@3dverse/livelink-three/react";
 
 //------------------------------------------------------------------------------
@@ -25,6 +32,12 @@ import { Entity } from "@3dverse/livelink";
 //------------------------------------------------------------------------------
 const scene_id = "b49a55db-41ec-48ba-bddc-4f86a7f48602";
 const token = import.meta.env.VITE_PROD_PUBLIC_TOKEN;
+
+const MODE_KEYS: Record<string, GizmoMode> = {
+    w: "translate",
+    e: "rotate",
+    r: "scale",
+};
 
 //------------------------------------------------------------------------------
 export function App() {
@@ -48,10 +61,23 @@ function AppLayout() {
         entity: Entity;
     } | null>();
     const [isDragging, setDragging] = useState(false);
-    const [selectedEntity, setSelectedEntity] = useState<Entity | null>(null);
+    const [selectedEntities, setSelectedEntities] = useState<Entity[]>([]);
+    const selectedEntity =
+        selectedEntities[selectedEntities.length - 1] ?? null;
+    const isAdding = useRef(false);
     const [reparentingEntity, setReparentingEntity] = useState<Entity | null>(
         null,
     );
+    const [mode, setMode] = useState<GizmoMode>("translate");
+    const [space, setSpace] = useState<GizmoSpace>("world");
+    const options = useGizmoOptions();
+    const { pivot } = useControls({
+        pivot: {
+            label: "Pivot",
+            value: "center" as GizmoPivot,
+            options: ["center", "active", "individual"] as GizmoPivot[],
+        },
+    });
 
     //--------------------------------------------------------------------------
     const cameraControllerRef = useRef<DefaultCameraController>(null);
@@ -65,66 +91,61 @@ function AppLayout() {
 
     //--------------------------------------------------------------------------
     useEffect(() => {
+        const onPointerDown = (event: PointerEvent) => {
+            isAdding.current = event.shiftKey;
+        };
+        window.addEventListener("pointerdown", onPointerDown, {
+            capture: true,
+        });
+        return () => {
+            window.removeEventListener("pointerdown", onPointerDown, {
+                capture: true,
+            });
+        };
+    }, []);
+
+    //--------------------------------------------------------------------------
+    useEffect(() => {
         if (!pickedEntity) {
             return;
         }
 
-        setSelectedEntity(pickedEntity.entity);
+        const entity = pickedEntity.entity;
+        setSelectedEntities(selected =>
+            !isAdding.current
+                ? [entity]
+                : selected.includes(entity)
+                  ? selected.filter(kept => kept !== entity)
+                  : [...selected, entity],
+        );
     }, [pickedEntity]);
 
     //--------------------------------------------------------------------------
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
+            const key = event.key.toLowerCase();
             const control = transformControllerRef.current;
-            if (!control) {
+
+            if (MODE_KEYS[key]) {
+                setMode(MODE_KEYS[key]);
                 return;
             }
 
-            switch (event.key) {
+            switch (key) {
                 case "q":
-                    control.setSpace(
-                        control.space === "local" ? "world" : "local",
-                    );
-                    break;
-
-                case "Shift":
-                    control.setTranslationSnap(1);
-                    control.setRotationSnap(THREE.MathUtils.degToRad(15));
-                    control.setScaleSnap(0.25);
-                    break;
-
-                case "w":
-                    control.setMode("translate");
-                    break;
-
-                case "e":
-                    control.setMode("rotate");
-                    break;
-
-                case "r":
-                    control.setMode("scale");
-                    break;
-
-                case "+":
-                case "=":
-                    control.setSize(control.size + 0.1);
-                    break;
-
-                case "-":
-                case "_":
-                    control.setSize(Math.max(control.size - 0.1, 0.1));
+                    setSpace(space => (space === "local" ? "world" : "local"));
                     break;
 
                 case "x":
-                    control.showX = !control.showX;
+                    if (control) control.showX = !control.showX;
                     break;
 
                 case "y":
-                    control.showY = !control.showY;
+                    if (control) control.showY = !control.showY;
                     break;
 
                 case "z":
-                    control.showZ = !control.showZ;
+                    if (control) control.showZ = !control.showZ;
                     break;
 
                 case "t":
@@ -139,8 +160,8 @@ function AppLayout() {
                     }
                     break;
 
-                case "Escape":
-                    setSelectedEntity(null);
+                case "escape":
+                    setSelectedEntities([]);
                     break;
             }
         };
@@ -159,10 +180,13 @@ function AppLayout() {
             >
                 <div>
                     <div className="absolute top-0 left-0 p-2 bg-ground">
-                        "W" translate | "E" rotate | "R" scale | "+/-" adjust
-                        size
+                        "W" translate | "E" rotate | "R" scale
                         <br />
-                        "Q" toggle world/local space | "Shift" snap to grid
+                        "Q" toggle world/local space | "Shift" invert snapping
+                        <br />
+                        "Shift" + click to add to the selection or take away
+                        <br />
+                        "Ctrl" + drag the center to place on surfaces
                         <br />
                         "X" toggle X | "Y" toggle Y | "Z" toggle Z
                         <br />
@@ -180,14 +204,113 @@ function AppLayout() {
                 </div>
                 <CameraController ref={cameraControllerRef} />
                 <ThreeOverlay scene={scene}>
-                    <TransformControls
+                    <Gizmo
                         ref={transformControllerRef}
-                        controlledEntity={selectedEntity}
+                        controlledEntities={selectedEntities}
+                        pivot={pivot}
                         cameraController={cameraControllerRef.current}
+                        mode={mode}
+                        space={space}
+                        options={options}
                         setDragging={setDragging}
                     />
                 </ThreeOverlay>
             </Viewport>
         </Canvas>
+    );
+}
+
+//------------------------------------------------------------------------------
+/**
+ * The gizmo options most worth trying, from the sample controls. Every other
+ * option keeps its default.
+ */
+function useGizmoOptions(): PartialGizmoOptions {
+    const defaults = DEFAULT_GIZMO_OPTIONS;
+    const { style, snapping, surface_snapping, graduations } = defaults;
+
+    const controls = useControls({
+        Style: folder({
+            customShapes: {
+                label: "Custom shapes",
+                value: style.custom_shapes,
+            },
+            size: { label: "Size", value: style.size, min: 0.3, max: 2 },
+            x: { label: "X color", value: String(style.colors.x) },
+            y: { label: "Y color", value: String(style.colors.y) },
+            z: { label: "Z color", value: String(style.colors.z) },
+        }),
+        Snapping: folder({
+            snap: { label: "Snap", value: snapping.enabled },
+            translate: {
+                label: "Move step (m)",
+                value: snapping.steps.translate,
+                options: [...GIZMO_SNAP_STEP_CHOICES.translate],
+            },
+            rotate: {
+                label: "Rotate step (°)",
+                value: snapping.steps.rotate,
+                options: [...GIZMO_SNAP_STEP_CHOICES.rotate],
+            },
+            scale: {
+                label: "Scale step",
+                value: snapping.steps.scale,
+                options: [...GIZMO_SNAP_STEP_CHOICES.scale],
+            },
+            surface: {
+                label: "Surface",
+                value: surface_snapping.enabled,
+            },
+        }),
+        Feedback: folder({
+            rotationTicks: {
+                label: "Rotation ticks",
+                value: graduations.rotation.enabled,
+            },
+            translationTicks: {
+                label: "Move ticks",
+                value: graduations.translation.enabled,
+            },
+            grid: { label: "Plane grid", value: graduations.grid.enabled },
+            gridCells: {
+                label: "Grid cells",
+                value: graduations.grid.half_cells,
+                min: 2,
+                max: 50,
+                step: 1,
+            },
+            arc: { label: "Swept arc", value: defaults.swept_arc.enabled },
+            readout: { label: "Readout", value: defaults.readout.enabled },
+        }),
+    });
+
+    return useMemo(
+        () => ({
+            style: {
+                custom_shapes: controls.customShapes,
+                size: controls.size,
+                colors: { x: controls.x, y: controls.y, z: controls.z },
+            },
+            snapping: {
+                enabled: controls.snap,
+                steps: {
+                    translate: controls.translate,
+                    rotate: controls.rotate,
+                    scale: controls.scale,
+                },
+            },
+            surface_snapping: { enabled: controls.surface },
+            graduations: {
+                rotation: { enabled: controls.rotationTicks },
+                translation: { enabled: controls.translationTicks },
+                grid: {
+                    enabled: controls.grid,
+                    half_cells: controls.gridCells,
+                },
+            },
+            swept_arc: { enabled: controls.arc },
+            readout: { enabled: controls.readout },
+        }),
+        [controls],
     );
 }

@@ -90,9 +90,6 @@ export class FakeScene {
         return entity.asEntity();
     });
 
-    // Deliberately emits NO `on-entities-deleted`: the real `Scene.deleteEntities` empties its
-    // entity registry and dispatches nothing, and the server's echo then matches no registered
-    // entity. A fake that announced its own deletions would hide the pipeline's need to `forget`.
     deleteEntities = vi.fn(async ({ entities }: { entities: Array<Entity> }): Promise<void> => {
         const deleted = entities as unknown as Array<FakeEntity>;
         this.deleted.push(...deleted);
@@ -109,6 +106,7 @@ export class FakeScene {
                 }
             }
         }
+        this.emitEntitiesDeleted(deleted);
     });
 
     addEventListener = (name: string, listener: (event: unknown) => void): void => {

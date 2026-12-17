@@ -52,16 +52,14 @@ export interface EntityResolver {
  *
  * **The cache largely invalidates itself from the scene's own events**: an id that resolved to
  * nothing is retried as soon as an entity that could satisfy it appears, and a resolution is dropped
- * when another client deletes its entity.
+ * when its entity is deleted, by this client or another.
  *
  * Unless told not to (`manage_auto_broadcast: false`), the first successful resolution of an id sets
  * `entity.auto_broadcast = false` — the entity is being driven by this stream, so it should not
  * re-broadcast those writes to other clients.
  *
- * The one case the scene cannot announce is a deletion *this* client performed — `Scene.deleteEntities`
- * removes the entities from its registry and dispatches nothing, and the server's echo then matches
- * no registered entity. So a mapping returning the `"delete"` directive has its id dropped through an
- * explicit {@link forget}, which the pipeline calls.
+ * A deletion the scene announces says nothing of a production in flight. So a mapping returning the
+ * `"delete"` directive has its id dropped through an explicit {@link forget}, which the pipeline calls.
  *
  * Subclasses implement {@link CachingEntityResolver._produce}.
  *

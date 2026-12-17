@@ -210,10 +210,8 @@ export async function startOrbitingAnimation({
     };
     livelink.session.addEventListener("on-disconnected", onDisconnected);
 
-    // Drop entities another client deleted. Animating a deleted entity would keep re-queuing it in
-    // the scene's dirty list on every frame, forever. Note that this only catches *remote*
-    // deletions: a client's own deletions raise no local event, so a consumer that deletes swarm
-    // entities itself must stop the animation instead.
+    // Drop the entities deleted, by this client or another. Animating a deleted entity would keep
+    // re-queuing it in the scene's dirty list on every frame, forever.
     const onEntitiesDeleted = (event: EntitiesDeletedEvent): void => {
         state.motions = state.motions.filter(motion => !event.includes(motion.entity));
     };
