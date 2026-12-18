@@ -72,6 +72,8 @@ export type CameraControllerPreset = {
     truckSpeed?: number;
     /** Scale the truck speed with the target distance and the field of view */
     scaleTruckSpeed?: boolean;
+    /** Multiplier of the truck speed for touch drags only */
+    touchTruckSpeedFactor?: number;
     /** Rotation of a locked pointer, in degrees per unit of `PointerEvent.movementX` */
     pointerRotateSensitivity?: number;
     /** Speed of dollying */
@@ -114,6 +116,15 @@ export type CameraControllerPreset = {
     double_click_to_target?: {
         /** Enable for a double click or a double tap to look at the point picked under the pointer */
         enabled: boolean;
+    };
+    /** [custom] Touch stick options: two or three fingers drive held-input motion as a gamepad stick would */
+    touch_stick?: {
+        /** Enable for two- and three-finger drags to act as a stick */
+        enabled: boolean;
+        /** Offset, in CSS pixels, under which the stick reads as centered */
+        dead_zone_in_pixels?: number;
+        /** Offset, in CSS pixels, from which the stick moves at full speed */
+        full_deflection_in_pixels?: number;
     };
     /** [custom] Lock pointer options */
     lock_pointer?: {

@@ -1,14 +1,14 @@
 //------------------------------------------------------------------------------
 import { Components, Quat, Vec2, Vec3 } from "@3dverse/livelink.core";
 import CameraControls, { Clock, ACTION, MotionInput, MOUSE_BUTTON } from "@3dverse/livelink-camera-controls";
-import type { MouseButtons } from "@3dverse/livelink-camera-controls";
+import type { MouseButtons, Touches } from "@3dverse/livelink-camera-controls";
 
 //------------------------------------------------------------------------------
 import type { Entity } from "../../scene/Entity";
 import type { Viewport } from "./Viewport";
 import { CameraControllerInitOptions, CameraControllerPreset, LockMousePointerAim } from "./CameraControllerPreset";
 import * as CameraControllerPresets from "./CameraControllerPresets";
-import { touchBindingIncludes } from "../../inputs/touchGestures";
+import { centroidOf, touchBindingIncludes, touchStickDeflection } from "../../inputs/touchGestures";
 import { RotationSuspension } from "./RotationSuspension";
 import { Matrix4, Quaternion, Vector3 } from "threejs-math";
 
@@ -258,6 +258,43 @@ export class CameraController extends CameraControls {
     };
 
     /**
+     * Touch stick options: two or three fingers drive held-input motion as a gamepad stick would. Disabled, or
+     * without held inputs, those gestures do what `touches` binds them to.
+     * @default - { enabled: false, dead_zone_in_pixels: 10, full_deflection_in_pixels: 100 }
+     */
+    touch_stick: {
+        /** Enable for two- and three-finger drags to act as a stick */
+        enabled: boolean;
+        /** Offset, in CSS pixels, under which the stick reads as centered */
+        dead_zone_in_pixels: number;
+        /** Offset, in CSS pixels, from which the stick moves at full speed */
+        full_deflection_in_pixels: number;
+    } = {
+        enabled: false,
+        dead_zone_in_pixels: 10,
+        full_deflection_in_pixels: 100,
+    };
+
+    /**
+     *
+     */
+    #touch_stick: {
+        /** Touches that went down on the viewport, by pointer id. */
+        pointers: Map<number, Vec2>;
+        /** Centroid of the touches when their count last changed: the stick's centre. */
+        origin: Vec2 | null;
+        /** Whether the stick wrote the motion axes, which then have to be zeroed. */
+        active: boolean;
+        /** The `touches` bindings the stick overrides, or `null` when it does not. */
+        saved_bindings: Pick<Touches, "two" | "three"> | null;
+    } = {
+        pointers: new Map(),
+        origin: null,
+        active: false,
+        saved_bindings: null,
+    };
+
+    /**
      *
      */
     #travel: {
@@ -280,8 +317,9 @@ export class CameraController extends CameraControls {
 
     /**
      * Speed of the camera in km/h: the one value every translation is expressed in, independent of the target
-     * distance and of the field of view, so the presets stay in step. A held input travels at it; a drag of one
-     * viewport height covers one second of it, or `touchTruckSpeedFactor` seconds for a finger.
+     * distance and of the field of view, so the presets stay in step. A held input — a key, a gamepad stick or
+     * {@link CameraController.touch_stick} — travels at it; a drag of one viewport height covers one second of
+     * it, or `touchTruckSpeedFactor` seconds for a finger.
      */
     get speed_kmh(): number {
         return Math.abs(this.truckSpeed) * 3.6;
@@ -331,6 +369,7 @@ export class CameraController extends CameraControls {
         this.#deepMerge(this, preset);
 
         this.#initController();
+        this.#syncTouchStickBindings();
 
         if (activate) {
             this.activate();
@@ -421,6 +460,9 @@ export class CameraController extends CameraControls {
 
         this.motionInput?.disable();
         this.#syncMouseButtons(0);
+        this.#touch_stick.pointers.clear();
+        this.#touch_stick.origin = null;
+        this.#releaseTouchStick();
         clearTimeout(this.#orbit_on_cursor.prefetch.rest_timer);
 
         if (this.#update_frame === null) {
@@ -1040,6 +1082,11 @@ export class CameraController extends CameraControls {
         // Must come first for the check below to see the resolved bindings.
         this.#syncMouseButtons(event.buttons);
 
+        if (event.pointerType === "touch") {
+            this.#syncTouchStickBindings();
+            this.#trackTouch(event);
+        }
+
         if (this.orbit_on_cursor.enabled && this.#isPointerRotateAction(event)) {
             // orbit on cursor changes orbit when rotate action is used (except if bound to wheel)
             this.#setOrbitPointUnderPointer(event);
@@ -1052,10 +1099,101 @@ export class CameraController extends CameraControls {
     #onPointerStateChange = (event: PointerEvent): void => {
         this.#syncMouseButtons(event.buttons);
 
+        if (event.pointerType === "touch") {
+            this.#trackTouch(event);
+        }
+
         if (this.orbit_on_cursor.enabled && event.pointerType === "mouse" && event.buttons === 0) {
             this.#prefetchOrbitPoint(event);
         }
     };
+
+    /**
+     * Takes the two- and three-finger bindings off `touches` while the stick drives those gestures, and puts
+     * them back once it no longer does. Called on every touch down, so that `touch_stick.enabled` can change at
+     * any time.
+     */
+    #syncTouchStickBindings(): void {
+        const is_stick_on = this.touch_stick.enabled && this.motionInput !== null;
+        const { saved_bindings } = this.#touch_stick;
+
+        if (is_stick_on && !saved_bindings) {
+            this.#touch_stick.saved_bindings = { two: this.touches.two, three: this.touches.three };
+            this.touches.two = ACTION.NONE;
+            this.touches.three = ACTION.NONE;
+        } else if (!is_stick_on && saved_bindings) {
+            this.#touch_stick.saved_bindings = null;
+            this.touches.two = saved_bindings.two;
+            this.touches.three = saved_bindings.three;
+        }
+    }
+
+    /**
+     *
+     */
+    #trackTouch(event: PointerEvent): void {
+        const { pointers } = this.#touch_stick;
+        const previous_count = pointers.size;
+
+        if (event.type === "pointerdown") {
+            pointers.set(event.pointerId, [event.clientX, event.clientY]);
+        } else if (event.type === "pointermove") {
+            // The move listener is on the document: it also hears touches that went down elsewhere.
+            if (!pointers.has(event.pointerId)) {
+                return;
+            }
+            pointers.set(event.pointerId, [event.clientX, event.clientY]);
+        } else {
+            pointers.delete(event.pointerId);
+        }
+
+        // Adding or lifting a finger moves the centroid; re-centring there keeps that from reading as a push.
+        if (pointers.size !== previous_count) {
+            this.#touch_stick.origin = centroidOf(pointers.values());
+        }
+
+        this.#updateTouchStick();
+    }
+
+    /**
+     *
+     */
+    #updateTouchStick(): void {
+        const axes = this.motionInput?.axes;
+        const { pointers, origin } = this.#touch_stick;
+        const finger_count = pointers.size;
+
+        if (!axes || !origin || !this.touch_stick.enabled || (finger_count !== 2 && finger_count !== 3)) {
+            this.#releaseTouchStick();
+            return;
+        }
+
+        const [x, y] = centroidOf(pointers.values())!;
+        const { right, up } = touchStickDeflection({
+            offset: [x - origin[0], y - origin[1]],
+            dead_zone: this.touch_stick.dead_zone_in_pixels,
+            full_deflection: this.touch_stick.full_deflection_in_pixels,
+        });
+
+        axes.right = right;
+        axes.forward = finger_count === 2 ? up : 0;
+        axes.up = finger_count === 3 ? up : 0;
+        this.#touch_stick.active = true;
+    }
+
+    /**
+     * Zeroes the motion axes once the stick's fingers lift. An application driving {@link MotionInput.axes}
+     * itself is overwritten for the duration of the gesture and left at zero after it, so it has to write
+     * them again.
+     */
+    #releaseTouchStick(): void {
+        if (!this.#touch_stick.active || !this.motionInput) {
+            return;
+        }
+
+        this.#touch_stick.active = false;
+        Object.assign(this.motionInput.axes, { forward: 0, right: 0, up: 0 });
+    }
 
     /**
      *

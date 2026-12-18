@@ -13,6 +13,12 @@ import { Vec3 } from "@3dverse/livelink.core";
 const DEFAULT_SPEED = default_speed_kmh / 3.6;
 
 /**
+ * Seconds of travel a touch drag of one viewport height covers, against one for a mouse: a finger crosses a
+ * phone screen, a mouse a desktop one.
+ */
+const TOUCH_DRAG_SECONDS = 5;
+
+/**
  * The default camera controller preset designed to function as a simple orbital camera.
  *
  * Mouse controls:
@@ -36,6 +42,7 @@ export const orbital: CameraControllerPreset = Object.freeze({
     /** Invert speed for the camera to follow the mouse cursor direction during truck action */
     truckSpeed: -DEFAULT_SPEED,
     scaleTruckSpeed: false,
+    touchTruckSpeedFactor: TOUCH_DRAG_SECONDS,
 
     //--------------------------------------------------------------------------
     // CameraController properties
@@ -93,6 +100,7 @@ export const pointer_locked_orbital: CameraControllerPreset = Object.freeze({
     /** Invert speed for the camera to follow the mouse cursor direction during truck action */
     truckSpeed: -DEFAULT_SPEED,
     scaleTruckSpeed: false,
+    touchTruckSpeedFactor: TOUCH_DRAG_SECONDS,
     dollyToCursor: true,
     /** Allow to "pass through wall" thanks to `infinityDolly: true` and `minDistance: 0.5` */
     infinityDolly: true,
@@ -133,8 +141,8 @@ export const pointer_locked_orbital: CameraControllerPreset = Object.freeze({
  *
  * Touch controls:
  *  + 1 finger: rotate
- *  + 2 fingers: truck or dolly with pinch gesture
- *  + 3 fingers: screen pan
+ *  + 2 fingers: a stick, forward and strafe; drag further from where the fingers went down to go faster
+ *  + 3 fingers: a stick, rise and strafe
  *
  * @category Camera
  */
@@ -157,6 +165,7 @@ export const fly: CameraControllerPreset = Object.freeze({
     /** Invert speed for the camera to follow the mouse cursor direction during truck action. */
     truckSpeed: -DEFAULT_SPEED,
     scaleTruckSpeed: false,
+    touchTruckSpeedFactor: TOUCH_DRAG_SECONDS,
 
     /** Allow to "pass through wall" thanks to `infinityDolly: true` and `minDistance: 0.5` */
     infinityDolly: true,
@@ -165,6 +174,8 @@ export const fly: CameraControllerPreset = Object.freeze({
 
     //--------------------------------------------------------------------------
     // CameraController properties
+    touch_stick: { enabled: true },
+
     lock_pointer: {
         aim: "on-drag" as const,
         /** Useful to detect simple click because once locked, the pointer position remains unchanged */

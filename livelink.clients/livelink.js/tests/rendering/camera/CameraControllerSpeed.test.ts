@@ -72,6 +72,14 @@ describe("camera controller presets", () => {
         expect(presets.map(preset => preset.init_options?.motion_input !== undefined)).toEqual([true, true, true]);
     });
 
+    it("all give a touch drag five seconds of travel per viewport height", () => {
+        expect(presets.map(preset => preset.touchTruckSpeedFactor)).toEqual([5, 5, 5]);
+    });
+
+    it("drive fly's two- and three-finger drags with a touch stick", () => {
+        expect(CameraControllerPresets.fly.touch_stick?.enabled).toBe(true);
+    });
+
     it("walks at 5 km/h by default", () => {
         expect(Math.abs(CameraControllerPresets.fly.truckSpeed!) * 3.6).toBeCloseTo(5, 9);
     });
