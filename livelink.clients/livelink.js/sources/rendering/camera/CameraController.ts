@@ -54,6 +54,17 @@ const TRAVEL_SETTLE_TIME_CONSTANTS = 5;
  */
 const MAX_UPDATE_DELTA = 0.1;
 
+//------------------------------------------------------------------------------
+const ORBIT_PREFETCH_INTERVAL_IN_MS = 50;
+
+//------------------------------------------------------------------------------
+/** How far the pointer may have moved since, in viewport fractions, for a prefetched point to still stand. */
+const ORBIT_PREFETCH_TOLERANCE = 0.02;
+
+//------------------------------------------------------------------------------
+/** Longest a drag waits for its orbit point before giving up and rotating about the one it already has. */
+const ORBIT_PICK_TIMEOUT_IN_MS = 200;
+
 /**
  * A camera controller based on the `camera-controls` library.
  *
@@ -119,14 +130,17 @@ export class CameraController extends CameraControls {
      */
     #orbit_on_cursor: {
         orbit_point: Vec3;
-        rotate_speed?: {
-            azimuth: number;
-            polar: number;
-        };
         wheel_timer: number;
+        prefetch: {
+            screen_position: Vec2 | null;
+            world_position: Vec3 | null;
+            pending: boolean;
+            time: number;
+        };
     } = {
         orbit_point: [0, 0, 0],
         wheel_timer: 0,
+        prefetch: { screen_position: null, world_position: null, pending: false, time: 0 },
     };
 
     /**
@@ -978,7 +992,7 @@ export class CameraController extends CameraControls {
 
         if (this.orbit_on_cursor.enabled && this.#isPointerRotateAction(event)) {
             // orbit on cursor changes orbit when rotate action is used (except if bound to wheel)
-            this.#safePickAndSetOrbitPoint(event);
+            this.#setOrbitPointUnderPointer(event);
         }
     };
 
@@ -987,13 +1001,10 @@ export class CameraController extends CameraControls {
      */
     #onPointerStateChange = (event: PointerEvent): void => {
         this.#syncMouseButtons(event.buttons);
-    };
 
-    /**
-     *
-     */
-    #blockPointerMoveEvent = (event: PointerEvent): void => {
-        event.stopPropagation();
+        if (this.orbit_on_cursor.enabled && event.pointerType === "mouse" && event.buttons === 0) {
+            this.#prefetchOrbitPoint(event);
+        }
     };
 
     /**
@@ -1063,20 +1074,48 @@ export class CameraController extends CameraControls {
     }
 
     /**
+     * Puts the orbit point under the pointer that has just gone down.
      *
+     * A hovering mouse has had the point under it picked already, so the pivot is in place before the drag
+     * turns a pixel. Without one â€” a touch, or a press made mid-sweep â€” the pick is a round trip to the
+     * renderer and rotation waits for it: turning about the old pivot and re-pivoting part way through
+     * either jumps the camera by what the ease still owed or swings it about the new point, and both read
+     * worse than a few frames of stillness.
      */
-    async #pickAndSetOrbitPoint(event: MouseEvent): Promise<void> {
-        if (!this._domElement) {
+    #setOrbitPointUnderPointer(event: PointerEvent): void {
+        const screen_position = this.#viewport.getScreenPositionFromEvent({ event });
+        const prefetched = this.#prefetchedOrbitPointAt(screen_position);
+
+        if (prefetched) {
+            this.#setOrbitPointAt(prefetched.world_position);
             return;
         }
 
-        const screen_position = this.#viewport.getScreenPositionFromEvent({ event });
+        void this.#pickAndSetOrbitPoint(screen_position);
+    }
 
-        const result = await this.#viewport.castScreenSpaceRay({
-            screen_position,
-            mode: "None",
-        });
-        const world_position = result?.world_position;
+    /**
+     *
+     */
+    async #pickAndSetOrbitPoint(screen_position: Vec2): Promise<void> {
+        const { azimuthRotateSpeed, polarRotateSpeed, pointerRotateSensitivity } = this;
+        this.azimuthRotateSpeed = 0;
+        this.polarRotateSpeed = 0;
+        this.pointerRotateSensitivity = 0;
+
+        try {
+            this.#setOrbitPointAt(await this.#castOrbitPoint(screen_position));
+        } finally {
+            this.azimuthRotateSpeed = azimuthRotateSpeed;
+            this.polarRotateSpeed = polarRotateSpeed;
+            this.pointerRotateSensitivity = pointerRotateSensitivity;
+        }
+    }
+
+    /**
+     *
+     */
+    #setOrbitPointAt(world_position: Vec3 | null): void {
         if (world_position) {
             // In the controller's space, as the fallback `#initController` seeds it with is.
             const orbit_point = this.#toControllerSpace(world_position);
@@ -1092,38 +1131,57 @@ export class CameraController extends CameraControls {
     }
 
     /**
+     * Picks the point under a hovering mouse, so that a drag starting there needs no round trip.
+     */
+    #prefetchOrbitPoint(event: PointerEvent): void {
+        const { prefetch } = this.#orbit_on_cursor;
+        const time = performance.now();
+
+        if (prefetch.pending || time - prefetch.time < ORBIT_PREFETCH_INTERVAL_IN_MS) {
+            return;
+        }
+
+        const screen_position = this.#viewport.getScreenPositionFromEvent({ event });
+        if (screen_position.some(coordinate => coordinate < 0 || coordinate > 1)) {
+            return;
+        }
+
+        prefetch.pending = true;
+        prefetch.time = time;
+
+        void this.#castOrbitPoint(screen_position).then(world_position => {
+            prefetch.screen_position = screen_position;
+            prefetch.world_position = world_position;
+            prefetch.pending = false;
+        });
+    }
+
+    /**
      *
      */
-    async #safePickAndSetOrbitPoint(event: MouseEvent): Promise<void> {
-        if (!this.#orbit_on_cursor.rotate_speed) {
-            // save speed if not already done otherwise zero speed might be saved
-            this.#orbit_on_cursor.rotate_speed = {
-                azimuth: this.azimuthRotateSpeed,
-                polar: this.polarRotateSpeed,
-            };
+    #prefetchedOrbitPointAt(screen_position: Vec2): { world_position: Vec3 | null } | null {
+        const { prefetch } = this.#orbit_on_cursor;
+        if (!prefetch.screen_position) {
+            return null;
         }
-        // Prevent camera move while orbit point is not picked to avoid camera jump after the picked orbit point is set
-        this.polarRotateSpeed = 0;
-        this.azimuthRotateSpeed = 0;
-        document.removeEventListener("pointermove", this.#blockPointerMoveEvent, true);
-        document.addEventListener("pointermove", this.#blockPointerMoveEvent, {
-            capture: true,
-            once: true,
-        });
 
-        try {
-            await this.#pickAndSetOrbitPoint(event);
-        } finally {
-            // Enable camera move once awaited picking is done
-            document.removeEventListener("pointermove", this.#blockPointerMoveEvent, true);
-            if (this.#orbit_on_cursor.rotate_speed) {
-                // multiple promises overlapped and a previous one has already restored speed
-                const { azimuth, polar } = this.#orbit_on_cursor.rotate_speed;
-                this.#orbit_on_cursor.rotate_speed = undefined;
-                this.azimuthRotateSpeed = azimuth;
-                this.polarRotateSpeed = polar;
-            }
-        }
+        const moved = Math.hypot(
+            prefetch.screen_position[0] - screen_position[0],
+            prefetch.screen_position[1] - screen_position[1],
+        );
+        return moved <= ORBIT_PREFETCH_TOLERANCE ? prefetch : null;
+    }
+
+    /**
+     *
+     */
+    async #castOrbitPoint(screen_position: Vec2): Promise<Vec3 | null> {
+        const result = await Promise.race([
+            this.#viewport.castScreenSpaceRay({ screen_position, mode: "None" }),
+            new Promise<null>(resolve => setTimeout(resolve, ORBIT_PICK_TIMEOUT_IN_MS, null)),
+        ]).catch(() => null);
+
+        return result?.world_position ?? null;
     }
 }
 
