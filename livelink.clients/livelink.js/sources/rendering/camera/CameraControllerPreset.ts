@@ -25,16 +25,18 @@ export type CameraControllerInitOptions = {
     target?: Vec3;
     /**
      * Set the default target at a distance in the direction of the camera from its current position, through
-     * {@link CameraController.setForwardTarget}. Beware truck speed is relative to target distance.
+     * {@link CameraController.setForwardTarget}.
      */
     forward_target_distance?: number;
-    keyboard_fly_controls?: {
-        /** Use the keyboard fly controls */
-        enabled: boolean;
-        /**
-         * Alter keyboard fly controls truck speed. Beware truck speed is relative to target distance.
-         */
-        speed_multiplier?: number;
+    /**
+     * Move continuously while a key is held or a gamepad stick is pushed, at
+     * {@link CameraController.speed_kmh}. Omitted, held inputs do nothing.
+     */
+    motion_input?: {
+        /** Bind the keyboard: WASD or the arrow keys, Q and E or the right Control and Shift keys. */
+        keyboard?: boolean;
+        /** Read the first connected gamepad's left stick and triggers. */
+        gamepad?: boolean;
     };
 };
 
@@ -56,6 +58,10 @@ export type CameraControllerPreset = {
     touches?: Partial<Touches>;
     /** Speed of drag for truck and pedestal **/
     truckSpeed?: number;
+    /** Scale the truck speed with the target distance and the field of view */
+    scaleTruckSpeed?: boolean;
+    /** Rotation of a locked pointer, in degrees per unit of `PointerEvent.movementX` */
+    pointerRotateSensitivity?: number;
     /** Speed of dollying */
     dollySpeed?: number;
     /** Speed of azimuth rotation */

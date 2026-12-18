@@ -1,6 +1,6 @@
 //------------------------------------------------------------------------------
 import { Components, Quat, Vec2, Vec3 } from "@3dverse/livelink.core";
-import CameraControls, { Clock, ACTION, KeyboardFlyControls, MOUSE_BUTTON } from "@3dverse/livelink-camera-controls";
+import CameraControls, { Clock, ACTION, MotionInput, MOUSE_BUTTON } from "@3dverse/livelink-camera-controls";
 import type { MouseButtons } from "@3dverse/livelink-camera-controls";
 
 //------------------------------------------------------------------------------
@@ -276,12 +276,27 @@ export class CameraController extends CameraControls {
     /**
      *
      */
-    keyboard_fly_controls: KeyboardFlyControls | null = null;
+    public readonly preset: CameraControllerPreset;
 
     /**
-     *
+     * Speed of the camera in km/h: the one value every translation is expressed in, independent of the target
+     * distance and of the field of view, so the presets stay in step. A held input travels at it; a drag of one
+     * viewport height covers one second of it, or `touchTruckSpeedFactor` seconds for a finger.
      */
-    public readonly preset: CameraControllerPreset;
+    get speed_kmh(): number {
+        return Math.abs(this.truckSpeed) * 3.6;
+    }
+
+    set speed_kmh(speed_kmh: number) {
+        const metres_per_second = speed_kmh / 3.6;
+        // The sign of `truckSpeed` is the preset's drag inversion, not part of the speed. A speed of zero
+        // leaves it as `-0`, which carries the inversion that `<` alone cannot see.
+        const inverted = this.truckSpeed < 0 || Object.is(this.truckSpeed, -0);
+        this.truckSpeed = inverted ? -metres_per_second : metres_per_second;
+        if (this.motionInput) {
+            this.motionInput.speed = metres_per_second;
+        }
+    }
 
     /**
      *
@@ -340,7 +355,7 @@ export class CameraController extends CameraControls {
         this.removeEventListener("update", this.#onCameraUpdate);
         this.deactivate();
         this.dispose();
-        this.keyboard_fly_controls?.dispose();
+        this.motionInput?.dispose();
     }
 
     /**
@@ -385,7 +400,7 @@ export class CameraController extends CameraControls {
         this._domElement?.addEventListener("dblclick", this.#onDoubleClick);
         this._domElement?.addEventListener("touchend", this.#onTouchEnd);
 
-        this.keyboard_fly_controls?.enable();
+        this.motionInput?.enable();
     }
 
     /**
@@ -404,7 +419,7 @@ export class CameraController extends CameraControls {
         this._domElement?.removeEventListener("dblclick", this.#onDoubleClick);
         this._domElement?.removeEventListener("touchend", this.#onTouchEnd);
 
-        this.keyboard_fly_controls?.disable();
+        this.motionInput?.disable();
         this.#syncMouseButtons(0);
         clearTimeout(this.#orbit_on_cursor.prefetch.rest_timer);
 
@@ -420,8 +435,7 @@ export class CameraController extends CameraControls {
      * Sets the target at the given distance in front of the camera, keeping the camera in place. A short distance
      * achieves an FPS-like look, a long one an orbital look.
      *
-     * @param distance - Distance between the camera and the new target. Beware truck speed is relative to target
-     * distance.
+     * @param distance - Distance between the camera and the new target.
      * @param enable_transition - Interpolate to the new target instead of setting it immediately.
      *
      * @returns A promise resolving once the camera has come to rest.
@@ -440,8 +454,7 @@ export class CameraController extends CameraControls {
      * ignored for the duration of the travel.
      *
      * The focal offset is reset and the zoom restored to its initial value. A controller created with
-     * {@link CameraControllerInitOptions.forward_target_distance} gets it re-applied once arrived, as truck and dolly
-     * speeds are relative to the target distance.
+     * {@link CameraControllerInitOptions.forward_target_distance} gets it re-applied once arrived.
      *
      * @param options
      * @param options.position - Destination position of the camera, in world space.
@@ -562,7 +575,7 @@ export class CameraController extends CameraControls {
 
         // `enabled` only discards user input, all the methods keep working.
         this.enabled = false;
-        this.keyboard_fly_controls?.disable();
+        this.motionInput?.disable();
     }
 
     /**
@@ -575,7 +588,7 @@ export class CameraController extends CameraControls {
 
         this.enabled = this.#travel.enabled;
         if (this.#travel.enabled) {
-            this.keyboard_fly_controls?.enable();
+            this.motionInput?.enable();
         }
     }
 
@@ -665,13 +678,10 @@ export class CameraController extends CameraControls {
 
         this.#seedFallbackOrbitPoint();
 
-        const { keyboard_fly_controls } = this.init_options;
-        if (keyboard_fly_controls?.enabled) {
-            const { speed_multiplier } = keyboard_fly_controls;
-            this.keyboard_fly_controls = new KeyboardFlyControls(this, this.#clock);
-            if (speed_multiplier !== undefined) {
-                this.keyboard_fly_controls.speedMultiplier = speed_multiplier;
-            }
+        const { motion_input } = this.init_options;
+        if (motion_input) {
+            this.motionInput = new MotionInput(this, motion_input);
+            this.motionInput.speed = Math.abs(this.truckSpeed);
         }
 
         this.saveState();
