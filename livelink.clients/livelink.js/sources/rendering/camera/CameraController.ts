@@ -47,6 +47,13 @@ const MAX_DOUBLE_TAP_DISTANCE_IN_PIXELS = 40;
  */
 const TRAVEL_SETTLE_TIME_CONSTANTS = 5;
 
+//------------------------------------------------------------------------------
+/**
+ * Longest step the controller integrates, in seconds. A backgrounded tab or a stalled main thread resumes
+ * with an arbitrarily long gap, which a held input would otherwise turn into a leap across the scene.
+ */
+const MAX_UPDATE_DELTA = 0.1;
+
 /**
  * A camera controller based on the `camera-controls` library.
  *
@@ -80,7 +87,7 @@ export class CameraController extends CameraControls {
     /**
      *
      */
-    #update_interval: ReturnType<typeof setInterval> | null = null;
+    #update_frame: number | null = null;
 
     /**
      * Invert the movement direction of the dolly action on middle button only
@@ -288,13 +295,19 @@ export class CameraController extends CameraControls {
      *
      */
     activate(): void {
-        if (this.#update_interval) {
+        if (this.#update_frame !== null) {
             return;
         }
 
-        this.#update_interval = setInterval(() => {
-            this.update(this.#clock.getDelta());
-        }, 1000 / 60);
+        // A frame callback, not a timer: a timer's period is clamped to a whole millisecond and never phase
+        // locked to the frames that consume the pose, so at a constant speed the camera advances by zero on
+        // one frame and by double on the next.
+        const step = (): void => {
+            this.#update_frame = requestAnimationFrame(step);
+            this.update(Math.min(this.#clock.getDelta(), MAX_UPDATE_DELTA));
+        };
+        this.#clock.getDelta();
+        this.#update_frame = requestAnimationFrame(step);
 
         this._domElement?.addEventListener("pointerdown", this.#onPointerDown);
         this._domElement?.addEventListener("pointerup", this.#onPointerStateChange);
@@ -332,12 +345,12 @@ export class CameraController extends CameraControls {
         this.keyboard_fly_controls?.disable();
         this.#syncMouseButtons(0);
 
-        if (!this.#update_interval) {
+        if (this.#update_frame === null) {
             return;
         }
 
-        clearInterval(this.#update_interval);
-        this.#update_interval = null;
+        cancelAnimationFrame(this.#update_frame);
+        this.#update_frame = null;
     }
 
     /**
