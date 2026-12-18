@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Swiper, SwiperSlide } from "swiper/react";
 import type { Swiper as SwiperType } from "swiper";
 import { RiTriangleFill } from "react-icons/ri";
-import { CameraController, CameraControllerPresets } from "@3dverse/livelink";
+import { CameraController } from "@3dverse/livelink";
 import { useSceneInfo } from "@3dverse/livelink-react";
 
 //------------------------------------------------------------------------------
@@ -40,20 +40,8 @@ export const CameraSpeedSlider = ({
         const speed = speeds[event.activeIndex];
         onChange?.(speed);
 
-        if (!cameraController) {
-            return;
-        }
-
-        cameraController.truckSpeed = speed * Math.sign(cameraController.truckSpeed);
-        switch (cameraController.preset) {
-            case CameraControllerPresets.fly:
-                cameraController.truckSpeed /= 1e-3;
-                break;
-            case CameraControllerPresets.orbital:
-                cameraController.dollySpeed = speed * Math.sign(cameraController.dollySpeed);
-                break;
-            default:
-                break;
+        if (cameraController) {
+            cameraController.speed_kmh = speed;
         }
     };
 
@@ -62,12 +50,16 @@ export const CameraSpeedSlider = ({
         if (!cameraController) {
             console.warn("CameraController is not provided");
         }
-        const isFlyMode = cameraController?.preset === CameraControllerPresets.fly;
-        const initialSpeed =
-            Math.abs(defaultSpeed ? defaultSpeed : (cameraController?.truckSpeed ?? 3)) * (isFlyMode ? 1e-3 : 1);
+        const initialSpeed = defaultSpeed ?? cameraController?.speed_kmh ?? 5;
         const index = speeds.findIndex(v => v >= initialSpeed);
         const newInitialSlide = index === -1 ? speeds.length - 1 : index;
         setInitialSlide(newInitialSlide);
+
+        // The speed is snapped to the nearest step the scene allows, and `slideTo` reports nothing when the
+        // slide does not move, so the controller is told what the slider ends up showing.
+        if (cameraController) {
+            cameraController.speed_kmh = speeds[newInitialSlide];
+        }
     }, [cameraController, speeds]);
 
     //--------------------------------------------------------------------------
