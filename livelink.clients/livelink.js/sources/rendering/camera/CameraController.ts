@@ -8,6 +8,8 @@ import type { Entity } from "../../scene/Entity";
 import type { Viewport } from "./Viewport";
 import { CameraControllerInitOptions, CameraControllerPreset, LockMousePointerAim } from "./CameraControllerPreset";
 import * as CameraControllerPresets from "./CameraControllerPresets";
+import { touchBindingIncludes } from "../../inputs/touchGestures";
+import { RotationSuspension } from "./RotationSuspension";
 import { Matrix4, Quaternion, Vector3 } from "threejs-math";
 
 /**
@@ -142,6 +144,11 @@ export class CameraController extends CameraControls {
         wheel_timer: 0,
         prefetch: { screen_position: null, world_position: null, pending: false, time: 0 },
     };
+
+    /**
+     *
+     */
+    #rotation_suspension = new RotationSuspension(this);
 
     /**
      * Lock pointer options
@@ -937,17 +944,11 @@ export class CameraController extends CameraControls {
     }): boolean {
         // PointerEvent triggered by touch
         if (touch_actions && touch_actions.length > 0 && event.pointerType === "touch") {
-            const mask = touch_actions.reduce((mask, action) => mask | action, 0);
-            switch (this._activePointers.length) {
-                case 1:
-                    return (this.touches.one | mask) > 0;
-                case 2:
-                    return (this.touches.two | mask) > 0;
-                case 3:
-                    return (this.touches.three | mask) > 0;
-                default:
-                    return false;
-            }
+            return touchBindingIncludes({
+                touches: this.touches,
+                pointer_count: this._activePointers.length,
+                actions: touch_actions,
+            });
         }
 
         // PointerEvent triggered by mouse
@@ -1077,7 +1078,7 @@ export class CameraController extends CameraControls {
      * Puts the orbit point under the pointer that has just gone down.
      *
      * A hovering mouse has had the point under it picked already, so the pivot is in place before the drag
-     * turns a pixel. Without one â€” a touch, or a press made mid-sweep â€” the pick is a round trip to the
+     * turns a pixel. Without one — a touch, or a press made mid-sweep — the pick is a round trip to the
      * renderer and rotation waits for it: turning about the old pivot and re-pivoting part way through
      * either jumps the camera by what the ease still owed or swings it about the new point, and both read
      * worse than a few frames of stillness.
@@ -1098,17 +1099,11 @@ export class CameraController extends CameraControls {
      *
      */
     async #pickAndSetOrbitPoint(screen_position: Vec2): Promise<void> {
-        const { azimuthRotateSpeed, polarRotateSpeed, pointerRotateSensitivity } = this;
-        this.azimuthRotateSpeed = 0;
-        this.polarRotateSpeed = 0;
-        this.pointerRotateSensitivity = 0;
-
+        this.#rotation_suspension.suspend();
         try {
             this.#setOrbitPointAt(await this.#castOrbitPoint(screen_position));
         } finally {
-            this.azimuthRotateSpeed = azimuthRotateSpeed;
-            this.polarRotateSpeed = polarRotateSpeed;
-            this.pointerRotateSensitivity = pointerRotateSensitivity;
+            this.#rotation_suspension.resume();
         }
     }
 
