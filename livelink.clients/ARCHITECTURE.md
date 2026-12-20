@@ -115,7 +115,7 @@ Its `Livelink` class `extends LivelinkBase<Entity, Scene, Session>` and adds
 the viewports (`addViewports`, `removeViewport`, `viewports`) and what the
 browser does around the stream base runs: the input devices it declares, which
 cameras this client controls (each viewport's flag, copied into the layout),
-its audio player (an `AudioConsumer` over Web Audio), and suspending the stream while the page is hidden. It
+and suspending the stream while the page is hidden. Its audio player (`audio/AudioPlayer.ts`, an `AudioConsumer` over Web Audio) plays the scene only when the application sets it, and opens its audio output at the first packet. It
 ships thin subclasses of the core model classes:
 
 - `scene/Entity.ts` — browser entity: **proxied component accessors** plus the

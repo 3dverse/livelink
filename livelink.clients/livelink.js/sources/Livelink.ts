@@ -16,7 +16,6 @@ import { TO_REMOVE__ViewportsAddedEvent } from "./session/SessionEvents";
 
 import { Mouse } from "./inputs/Mouse";
 import { Keyboard } from "./inputs/Keyboard";
-import { AudioPlayer } from "./audio/AudioPlayer";
 import { GamepadsRegistry } from "./inputs/GamepadsRegistry";
 import { BROWSER_ENV } from "./config/env";
 
@@ -42,6 +41,8 @@ import { BROWSER_ENV } from "./config/env";
  * server knows the size of the encoded frames to send.
  * - {@link Livelink.setEncodedFrameConsumer} to set the encoded frame consumer that will process the
  * encoded frames received from the server.
+ * - {@link Livelink.setAudioConsumer} with an {@link AudioPlayer}, to play the audio of the scene,
+ * which is not played otherwise.
  * - {@link Livelink.startStreaming} to start streaming the remotely rendered frames.
  *
  * ### Input devices
@@ -212,8 +213,10 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
     }
 
     /**
-     * Start streaming the viewports from the server, playing its audio, and pausing the stream
-     * while the page is hidden.
+     * Start streaming the viewports from the server, pausing the stream while the page is hidden.
+     *
+     * The audio of the scene is not played by default: to hear it, set an {@link AudioPlayer} with
+     * {@link setAudioConsumer}.
      *
      * @param rates The rates at which the changes are flushed to the server.
      *
@@ -224,8 +227,6 @@ export class Livelink extends LivelinkBase<Entity, Scene, Session> {
         if (!this.isConfigured()) {
             throw new Error("The Livelink instance is not configured yet");
         }
-
-        this.setAudioConsumer({ audio_consumer: new AudioPlayer() });
 
         this.#installStreamEventListeners();
         this.#remote_frame_proxy.init();

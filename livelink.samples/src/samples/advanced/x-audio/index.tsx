@@ -23,6 +23,7 @@ export function App() {
         <Livelink
             sceneId={scene_id}
             token={token}
+            audio
             LoadingPanel={LoadingOverlay}
             ConnectionErrorPanel={DisconnectedModal}
         >

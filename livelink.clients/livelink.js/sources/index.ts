@@ -64,6 +64,7 @@ export * from "@livelink.base/rendering/streaming/FrameViewport";
 export * from "@livelink.base/rendering/streaming/FrameLayout";
 export * from "@livelink.base/audio/AudioPacket";
 export * from "@livelink.base/audio/AudioConsumer";
+export * from "./audio/AudioPlayer";
 export * from "./rendering/streaming/SoftwareDecoder";
 export * from "./rendering/streaming/WebCodecsDecoder";
 export type { DecodedPixels } from "./rendering/streaming/RemoteFrameProxy";

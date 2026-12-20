@@ -134,6 +134,11 @@ export type LivelinkConnectParameters = {
     initialUpdateLoopRates?: UpdateLoopRates;
 
     /**
+     * Whether to play the audio of the scene. Not played by default.
+     */
+    audio?: boolean;
+
+    /**
      * @internal
      * Additional session options.
      */
@@ -171,6 +176,7 @@ type ConnectionPromisesMap = Map<string, Promise<Livelink.Livelink>>;
  * @param params.initialUpdateLoopRates - Optional rates at which this client flushes its changes to
  * the server. Applied once when the update loop starts; call `restartUpdateLoop` on the instance to
  * change them on a live session.
+ * @param params.audio - Whether to play the audio of the scene; defaults to `false`.
  *
  * @category Components
  */
@@ -187,6 +193,7 @@ export function LivelinkProvider({
     children,
     sessionOptions,
     initialUpdateLoopRates,
+    audio = false,
 }: PropsWithChildren<LivelinkConnectParameters>): JSX.Element {
     const [instance, setInstance] = useState<LivelinkInstance | null>(null);
     const [isConnecting, setIsConnecting] = useState(true);
@@ -326,6 +333,20 @@ export function LivelinkProvider({
             setInactivityWarning(null);
         };
     }, [token, autoJoinExisting, sceneId, sessionId, isTransient, clientType]);
+
+    useEffect(() => {
+        if (!instance || !audio) {
+            return;
+        }
+
+        const audio_player = new Livelink.AudioPlayer();
+        instance.setAudioConsumer({ audio_consumer: audio_player });
+
+        return (): void => {
+            instance.setAudioConsumer({ audio_consumer: null });
+            audio_player.release();
+        };
+    }, [instance, audio]);
 
     useEffect(() => {
         if (!instance) {
