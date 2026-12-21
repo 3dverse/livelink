@@ -64,6 +64,14 @@ const ORBIT_PREFETCH_INTERVAL_IN_MS = 50;
 const ORBIT_PREFETCH_TOLERANCE = 0.02;
 
 //------------------------------------------------------------------------------
+/**
+ * How long a prefetched point stays usable. The camera epoch retires it the moment the camera moves, but
+ * nothing reports geometry moving under a still cursor, so it ages out too: longer spares more presses a
+ * round trip, shorter pivots less often about where a moving object used to be.
+ */
+const ORBIT_PREFETCH_MAX_AGE_IN_MS = 1000;
+
+//------------------------------------------------------------------------------
 /** Longest a drag waits for its orbit point before giving up and rotating about the one it already has. */
 const ORBIT_PICK_TIMEOUT_IN_MS = 200;
 
@@ -138,12 +146,20 @@ export class CameraController extends CameraControls {
             world_position: Vec3 | null;
             pending: boolean;
             time: number;
+            camera_epoch: number;
         };
     } = {
         orbit_point: [0, 0, 0],
         wheel_timer: 0,
-        prefetch: { screen_position: null, world_position: null, pending: false, time: 0 },
+        prefetch: { screen_position: null, world_position: null, pending: false, time: 0, camera_epoch: -1 },
     };
+
+    /**
+     * Bumped on every camera move, so a prefetched point can tell whether the pose it was picked from still
+     * holds. A world point under a cursor that has not moved is only still under it while the camera has not
+     * either, and the wheel and held inputs both move it without a pointermove.
+     */
+    #camera_epoch = 0;
 
     /**
      *
@@ -644,6 +660,7 @@ export class CameraController extends CameraControls {
      * The `local_transform`: the controller's state is in the camera entity's parent's space.
      */
     #onCameraUpdate = (): void => {
+        this.#camera_epoch++;
         this.position.toArray(this.#camera_entity.local_transform.position);
         this.orientation.toArray(this.#camera_entity.local_transform.orientation);
     };
@@ -1101,7 +1118,7 @@ export class CameraController extends CameraControls {
     async #pickAndSetOrbitPoint(screen_position: Vec2): Promise<void> {
         this.#rotation_suspension.suspend();
         try {
-            this.#setOrbitPointAt(await this.#castOrbitPoint(screen_position));
+            this.#setOrbitPointAt((await this.#castOrbitPoint(screen_position)).world_position);
         } finally {
             this.#rotation_suspension.resume();
         }
@@ -1144,10 +1161,17 @@ export class CameraController extends CameraControls {
         prefetch.pending = true;
         prefetch.time = time;
 
-        void this.#castOrbitPoint(screen_position).then(world_position => {
+        const camera_epoch = this.#camera_epoch;
+        void this.#castOrbitPoint(screen_position).then(({ timed_out, world_position }) => {
+            prefetch.pending = false;
+            // A cast that never answered says nothing about the point under the cursor, and one the camera
+            // outran answers about a pose that is gone. Neither may stand in for the press's own pick.
+            if (timed_out || camera_epoch !== this.#camera_epoch) {
+                return;
+            }
             prefetch.screen_position = screen_position;
             prefetch.world_position = world_position;
-            prefetch.pending = false;
+            prefetch.camera_epoch = camera_epoch;
         });
     }
 
@@ -1156,7 +1180,13 @@ export class CameraController extends CameraControls {
      */
     #prefetchedOrbitPointAt(screen_position: Vec2): { world_position: Vec3 | null } | null {
         const { prefetch } = this.#orbit_on_cursor;
-        if (!prefetch.screen_position) {
+        if (!prefetch.screen_position || prefetch.camera_epoch !== this.#camera_epoch) {
+            return null;
+        }
+
+        // The epoch only catches a camera that moved: geometry animating under a still cursor leaves the
+        // point where the object was, and nothing dispatches an update to say so.
+        if (performance.now() - prefetch.time > ORBIT_PREFETCH_MAX_AGE_IN_MS) {
             return null;
         }
 
@@ -1170,13 +1200,23 @@ export class CameraController extends CameraControls {
     /**
      *
      */
-    async #castOrbitPoint(screen_position: Vec2): Promise<Vec3 | null> {
-        const result = await Promise.race([
-            this.#viewport.castScreenSpaceRay({ screen_position, mode: "None" }),
-            new Promise<null>(resolve => setTimeout(resolve, ORBIT_PICK_TIMEOUT_IN_MS, null)),
-        ]).catch(() => null);
+    async #castOrbitPoint(screen_position: Vec2): Promise<{ timed_out: boolean; world_position: Vec3 | null }> {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+            const result = await Promise.race([
+                this.#viewport.castScreenSpaceRay({ screen_position, mode: "None" }),
+                new Promise<"timed-out">(resolve => {
+                    timer = setTimeout(resolve, ORBIT_PICK_TIMEOUT_IN_MS, "timed-out");
+                }),
+            ]).catch(() => "timed-out" as const);
 
-        return result?.world_position ?? null;
+            if (result === "timed-out") {
+                return { timed_out: true, world_position: null };
+            }
+            return { timed_out: false, world_position: result?.world_position ?? null };
+        } finally {
+            clearTimeout(timer);
+        }
     }
 }
 
