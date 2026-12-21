@@ -496,6 +496,98 @@ describe("update loop", () => {
     });
 });
 
+describe("update loop in a browser", () => {
+    const REFRESH_PERIOD = 1000 / 60;
+
+    let pending: Map<number, (time: number) => void>;
+
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "performance"] });
+        pending = new Map();
+        let next_handle = 1;
+        vi.stubGlobal("requestAnimationFrame", (callback: (time: number) => void) => {
+            pending.set(next_handle, callback);
+            return next_handle++;
+        });
+        vi.stubGlobal("cancelAnimationFrame", (handle: number) => pending.delete(handle));
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+    });
+
+    /** Runs `count` display frames, advancing the clock to each, with `jitter` added to every other frame time. */
+    function runFrames(count: number, { jitter = 0 }: { jitter?: number } = {}): void {
+        for (let index = 0; index < count; index++) {
+            vi.advanceTimersByTime(REFRESH_PERIOD);
+            const batch = pending;
+            pending = new Map();
+            const time = performance.now() + (index % 2 === 0 ? -jitter : jitter);
+            batch.forEach(callback => callback(time));
+        }
+    }
+
+    // A send that skips a frame leaves the renderer a frame without a new camera pose.
+    it("sends on every frame at the refresh rate, even when frames come a little early", () => {
+        const flushes = vi.spyOn(livelink, "_updateEntities");
+        livelink.startUpdateLoop({ updates_per_second: 60 });
+
+        runFrames(120, { jitter: 0.5 });
+
+        expect(flushes).toHaveBeenCalledTimes(120);
+    });
+
+    it("sends on every other frame at half the refresh rate", () => {
+        const flushes = vi.spyOn(livelink, "_updateEntities");
+        livelink.startUpdateLoop({ updates_per_second: 30 });
+
+        runFrames(120, { jitter: 0.5 });
+
+        expect(flushes).toHaveBeenCalledTimes(60);
+    });
+
+    it("sends at most once per frame", () => {
+        const flushes = vi.spyOn(livelink, "_updateEntities");
+        livelink.startUpdateLoop({ updates_per_second: 125 });
+
+        runFrames(60);
+
+        expect(flushes).toHaveBeenCalledTimes(60);
+    });
+
+    it("falls back to the timer while no frame runs, as in a hidden tab", () => {
+        const flushes = vi.spyOn(livelink, "_updateEntities");
+        livelink.startUpdateLoop({ updates_per_second: 60 });
+
+        vi.advanceTimersByTime(1000);
+
+        expect(flushes.mock.calls.length).toBeGreaterThanOrEqual(50);
+    });
+
+    it("leaves the sending to the frames as soon as they run again", () => {
+        const flushes = vi.spyOn(livelink, "_updateEntities");
+        livelink.startUpdateLoop({ updates_per_second: 60 });
+        vi.advanceTimersByTime(1000);
+        runFrames(1);
+        flushes.mockClear();
+
+        runFrames(60);
+
+        expect(flushes).toHaveBeenCalledTimes(60);
+    });
+
+    it("restarts at new rates without leaving the previous frame loop running", () => {
+        const flushes = vi.spyOn(livelink, "_updateEntities");
+        livelink.startUpdateLoop({ updates_per_second: 60 });
+        livelink.startUpdateLoop({ updates_per_second: 30 });
+
+        runFrames(120);
+
+        expect(flushes).toHaveBeenCalledTimes(60);
+    });
+});
+
 describe("receiving frames", () => {
     function receiveFrame({
         renderer_timestamp,
