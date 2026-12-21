@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Swiper, SwiperSlide } from "swiper/react";
 import type { Swiper as SwiperType } from "swiper";
 import { RiTriangleFill } from "react-icons/ri";
-import { CameraController } from "@3dverse/livelink";
+import { CameraController, default_speed_kmh } from "@3dverse/livelink";
 import { useSceneInfo } from "@3dverse/livelink-react";
 
 //------------------------------------------------------------------------------
@@ -29,6 +29,7 @@ export const CameraSpeedSlider = ({
     //--------------------------------------------------------------------------
     const [initialSlide, setInitialSlide] = useState(0);
     const swiperRef = useRef<SwiperType | null>(null);
+    const defaultApplied = useRef(false);
     const { sceneInfo } = useSceneInfo();
     const speeds = useMemo(
         () => (sceneInfo?.aabb ? generateSpeeds(computeDiagonalKm(sceneInfo.aabb)) : DEFAULT_SPEEDS),
@@ -50,7 +51,13 @@ export const CameraSpeedSlider = ({
         if (!cameraController) {
             console.warn("CameraController is not provided");
         }
-        const initialSpeed = defaultSpeed ?? cameraController?.speed_kmh ?? 5;
+        // `defaultSpeed` is an initial value. Once it has been applied the slider follows the controller, so
+        // the scene-derived speeds replacing the placeholder list keeps the speed the user picked.
+        const initialSpeed = defaultApplied.current
+            ? (cameraController?.speed_kmh ?? default_speed_kmh)
+            : (defaultSpeed ?? cameraController?.speed_kmh ?? default_speed_kmh);
+        defaultApplied.current = true;
+
         const index = speeds.findIndex(v => v >= initialSpeed);
         const newInitialSlide = index === -1 ? speeds.length - 1 : index;
         setInitialSlide(newInitialSlide);

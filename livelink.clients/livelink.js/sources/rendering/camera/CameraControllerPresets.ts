@@ -6,16 +6,8 @@
  * @category Camera
  */
 import { ACTION } from "@3dverse/livelink-camera-controls";
-import { CameraControllerPreset } from "./CameraControllerPreset";
+import { CameraControllerPreset, default_speed_kmh } from "./CameraControllerPreset";
 import { Vec3 } from "@3dverse/livelink.core";
-
-/**
- * Default camera speed of every preset, in km/h: a walk. See {@link CameraController.speed_kmh} for what a
- * speed means to a drag and to a held input.
- *
- * @category Camera
- */
-export const default_speed_kmh = 5;
 
 /** Metres per second, the unit `truckSpeed` carries once `scaleTruckSpeed` is off. */
 const DEFAULT_SPEED = default_speed_kmh / 3.6;

@@ -3,6 +3,18 @@ import { MouseButtons, Touches } from "@3dverse/livelink-camera-controls";
 import { Vec3 } from "@3dverse/livelink.core";
 
 /**
+ * Default camera speed of every preset, in km/h: a walk. See {@link CameraController.speed_kmh} for what a
+ * speed means to a drag and to a held input.
+ *
+ * Declared here rather than beside the presets because that module is re-exported as the
+ * `CameraControllerPresets` namespace, which callers enumerate to list the presets; a non-preset export
+ * there widens every entry's type.
+ *
+ * @category Camera
+ */
+export const default_speed_kmh = 5;
+
+/**
  * Aim of the pointer lock:
  *  - `"off"`: disable pointer lock.
  *  - `"always"`: lock pointer as soon as the pointer is down and never unlock it.
