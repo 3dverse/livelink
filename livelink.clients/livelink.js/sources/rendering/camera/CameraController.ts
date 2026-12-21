@@ -90,6 +90,12 @@ export class CameraController extends CameraControls {
     #update_frame: number | null = null;
 
     /**
+     * Seconds the controller has actually stepped. A hidden tab runs no frames and so stops accruing it,
+     * which is why a travel's settle deadline is measured in it rather than in wall clock.
+     */
+    #stepped_time_in_s = 0;
+
+    /**
      * Invert the movement direction of the dolly action on middle button only
      */
     invert_middle_button_dolly = false;
@@ -292,6 +298,16 @@ export class CameraController extends CameraControls {
     }
 
     /**
+     * Advances the camera by the time since the previous step, which every caller must go through: the cap is
+     * the only thing standing between a gap with no frames and a leap across the scene.
+     */
+    #step(): void {
+        const delta = Math.min(this.#clock.getDelta(), MAX_UPDATE_DELTA);
+        this.#stepped_time_in_s += delta;
+        this.update(delta);
+    }
+
+    /**
      *
      */
     activate(): void {
@@ -304,7 +320,7 @@ export class CameraController extends CameraControls {
         // one frame and by double on the next.
         const step = (): void => {
             this.#update_frame = requestAnimationFrame(step);
-            this.update(Math.min(this.#clock.getDelta(), MAX_UPDATE_DELTA));
+            this.#step();
         };
         this.#clock.getDelta();
         this.#update_frame = requestAnimationFrame(step);
@@ -512,12 +528,24 @@ export class CameraController extends CameraControls {
         // when the camera was already moving as the transition started. Time bounds it reliably
         // instead, as the residual of `smoothDamp` depends on elapsed time over `smoothTime` alone
         // and not on the distance — unless `maxSpeed` is lowered from its default, which this ignores.
+        // The deadline counts stepped time rather than wall clock: a backgrounded tab runs no frames, so a
+        // plain timer would end a travel the camera never made and leave the pose it was given behind.
+        const settle_time_in_s = this.smoothTime * TRAVEL_SETTLE_TIME_CONSTANTS;
+        const stepped_time_at_start = this.#stepped_time_in_s;
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
             await Promise.race([
                 transition,
                 new Promise<void>(resolve => {
-                    timer = setTimeout(resolve, this.smoothTime * TRAVEL_SETTLE_TIME_CONSTANTS * 1000);
+                    const settle = (): void => {
+                        const remaining = settle_time_in_s - (this.#stepped_time_in_s - stepped_time_at_start);
+                        if (remaining <= 0) {
+                            resolve();
+                            return;
+                        }
+                        timer = setTimeout(settle, remaining * 1000);
+                    };
+                    timer = setTimeout(settle, settle_time_in_s * 1000);
                 }),
             ]);
         } finally {
@@ -1060,7 +1088,7 @@ export class CameraController extends CameraControls {
         }
 
         // Prevent camera jump while using dolly by holding mouse button and moving cursor
-        this.update(this.#clock.getDelta());
+        this.#step();
     }
 
     /**
