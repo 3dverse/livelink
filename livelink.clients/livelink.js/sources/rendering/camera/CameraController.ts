@@ -57,7 +57,8 @@ const TRAVEL_SETTLE_TIME_CONSTANTS = 5;
 const MAX_UPDATE_DELTA = 0.1;
 
 //------------------------------------------------------------------------------
-const ORBIT_PREFETCH_INTERVAL_IN_MS = 50;
+/** How still the cursor must be, in milliseconds, before the point under it is worth a round trip. */
+const ORBIT_PREFETCH_REST_IN_MS = 50;
 
 //------------------------------------------------------------------------------
 /** How far the pointer may have moved since, in viewport fractions, for a prefetched point to still stand. */
@@ -145,13 +146,21 @@ export class CameraController extends CameraControls {
             screen_position: Vec2 | null;
             world_position: Vec3 | null;
             pending: boolean;
+            rest_timer: ReturnType<typeof setTimeout> | undefined;
             time: number;
             camera_epoch: number;
         };
     } = {
         orbit_point: [0, 0, 0],
         wheel_timer: 0,
-        prefetch: { screen_position: null, world_position: null, pending: false, time: 0, camera_epoch: -1 },
+        prefetch: {
+            screen_position: null,
+            world_position: null,
+            pending: false,
+            rest_timer: undefined,
+            time: 0,
+            camera_epoch: -1,
+        },
     };
 
     /**
@@ -397,6 +406,7 @@ export class CameraController extends CameraControls {
 
         this.keyboard_fly_controls?.disable();
         this.#syncMouseButtons(0);
+        clearTimeout(this.#orbit_on_cursor.prefetch.rest_timer);
 
         if (this.#update_frame === null) {
             return;
@@ -1167,33 +1177,44 @@ export class CameraController extends CameraControls {
      * Picks the point under a hovering mouse, so that a drag starting there needs no round trip.
      */
     #prefetchOrbitPoint(event: PointerEvent): void {
-        const { prefetch } = this.#orbit_on_cursor;
-        const time = performance.now();
-
-        if (prefetch.pending || time - prefetch.time < ORBIT_PREFETCH_INTERVAL_IN_MS) {
-            return;
-        }
-
         const screen_position = this.#viewport.getScreenPositionFromEvent({ event });
         if (screen_position.some(coordinate => coordinate < 0 || coordinate > 1)) {
             return;
         }
 
-        prefetch.pending = true;
-        prefetch.time = time;
+        // Cast once the cursor settles, not every interval while it travels: a press lands where the cursor
+        // stopped, so each point swept on the way there would be a round trip answered for nothing.
+        const { prefetch } = this.#orbit_on_cursor;
+        clearTimeout(prefetch.rest_timer);
+        prefetch.rest_timer = setTimeout(() => {
+            void this.#castPrefetchedOrbitPoint(screen_position);
+        }, ORBIT_PREFETCH_REST_IN_MS);
+    }
 
+    /**
+     *
+     */
+    async #castPrefetchedOrbitPoint(screen_position: Vec2): Promise<void> {
+        const { prefetch } = this.#orbit_on_cursor;
+        if (prefetch.pending) {
+            return;
+        }
+
+        prefetch.pending = true;
         const camera_epoch = this.#camera_epoch;
-        void this.#castOrbitPoint(screen_position).then(({ timed_out, world_position }) => {
-            prefetch.pending = false;
-            // A cast that never answered says nothing about the point under the cursor, and one the camera
-            // outran answers about a pose that is gone. Neither may stand in for the press's own pick.
-            if (timed_out || camera_epoch !== this.#camera_epoch) {
-                return;
-            }
-            prefetch.screen_position = screen_position;
-            prefetch.world_position = world_position;
-            prefetch.camera_epoch = camera_epoch;
-        });
+        const { timed_out, world_position } = await this.#castOrbitPoint(screen_position);
+        prefetch.pending = false;
+
+        // A cast that never answered says nothing about the point under the cursor, and one the camera
+        // outran answers about a pose that is gone. Neither may stand in for the press's own pick.
+        if (timed_out || camera_epoch !== this.#camera_epoch) {
+            return;
+        }
+
+        prefetch.screen_position = screen_position;
+        prefetch.world_position = world_position;
+        prefetch.camera_epoch = camera_epoch;
+        prefetch.time = performance.now();
     }
 
     /**
