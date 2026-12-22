@@ -12,10 +12,11 @@ import { LoadingOverlay } from "@3dverse/livelink-react-ui";
 
 //------------------------------------------------------------------------------
 import { DisconnectedModal } from "@/components/SamplePlayer";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import {
     CameraControllerPresets,
     CameraControllerPreset,
+    default_speed_kmh,
 } from "@3dverse/livelink";
 
 //------------------------------------------------------------------------------
@@ -37,9 +38,41 @@ export function App() {
 }
 
 //------------------------------------------------------------------------------
+/**
+ * Where the point of view meets the first world-origin plane it faces, tried as
+ * XZ, then XY, then ZY. Gives the orbital presets a target the camera is looking
+ * at, rather than the world origin, which it may be looking away from.
+ */
+function originPlaneTarget(
+    position: readonly [number, number, number],
+    orientation: readonly [number, number, number, number],
+): [number, number, number] {
+    const [x, y, z, w] = orientation;
+    const forward = [
+        -2 * (x * z + w * y),
+        -2 * (y * z - w * x),
+        -(1 - 2 * (x * x + y * y)),
+    ];
+
+    for (const axis of [1, 2, 0]) {
+        const distance = -position[axis] / forward[axis];
+        if (Number.isFinite(distance) && distance > 0) {
+            return [
+                position[0] + distance * forward[0],
+                position[1] + distance * forward[1],
+                position[2] + distance * forward[2],
+            ];
+        }
+    }
+
+    return [0, 0, 0];
+}
+
+//------------------------------------------------------------------------------
 function AppLayout() {
     const { cameraEntity } = useCameraEntity();
-    const cameraControllerRef = useRef<DefaultCameraController>(null);
+    const [cameraController, setCameraController] =
+        useState<DefaultCameraController | null>(null);
     const [cameraControllerPreset, setCameraControllerPreset] =
         useState<CameraControllerPreset>(CameraControllerPresets.orbital);
     const { sceneSettings } = useSceneSettings();
@@ -48,41 +81,56 @@ function AppLayout() {
         CameraControllerPresets,
     ) as (keyof typeof CameraControllerPresets)[];
 
-    // Move the camera to the default position and look at the origin
-    const moveCamera = useCallback(() => {
-        const targetPosition = sceneSettings
-            ? ([...sceneSettings.default_camera_transform.position] as const)
-            : ([5, 0, 0] as const);
-        const lookAtPosition = [0, 0, 0] as const;
-        cameraControllerRef.current?.setLookAt(
-            ...targetPosition,
-            ...lookAtPosition,
-            true,
-        );
-    }, [sceneSettings]);
+    const initCameraController = useCallback(
+        (controller: DefaultCameraController | null) => {
+            if (controller) {
+                controller.speed_kmh = default_speed_kmh * 50;
+            }
+            setCameraController(controller);
+        },
+        [],
+    );
 
-    // Override some properties of the preset to make it more suitable for this sample scene
-    const overridenPreset = { ...cameraControllerPreset };
-    if (cameraControllerPreset === CameraControllerPresets.fly) {
-        // Increase the truck speed for the fly preset to make it more responsive on this scene.
-        // Real use case could adjust this value based on user preferences or scene bounding box.
-        overridenPreset.truckSpeed! *= 50;
-    }
+    const reset = useCallback(async () => {
+        if (!cameraController) {
+            return;
+        }
+
+        const { position, orientation } =
+            sceneSettings?.default_camera_transform ?? {
+                position: [5, 0, 0],
+                orientation: [0, 0, 0, 1],
+            };
+
+        const orbits =
+            cameraControllerPreset.id === "orbital" ||
+            cameraControllerPreset.id === "pointer_locked_orbital";
+
+        // Travel rather than setLookAt: it clears the focal offset an earlier
+        // orbit-point pick left behind, and lets each preset's own
+        // forward_target_distance place the target.
+        await (orbits
+            ? cameraController.travel({
+                  position,
+                  look_at: originPlaneTarget(position, orientation),
+              })
+            : cameraController.travelToPointOfView({ position, orientation }));
+    }, [cameraController, cameraControllerPreset, sceneSettings]);
 
     return (
         <>
             <Canvas className="w-full h-full">
                 <Viewport cameraEntity={cameraEntity} className="w-full h-full">
                     <CameraController
-                        ref={cameraControllerRef}
-                        preset={overridenPreset}
+                        ref={initCameraController}
+                        preset={cameraControllerPreset}
                     />
                 </Viewport>
             </Canvas>
             <div className="absolute bottom-[5vh] flex flex-row flex-wrap justify-center not-visited:gap-3 w-full px-1">
                 <button
                     className="button button-overlay shadow-none text-xs"
-                    onClick={moveCamera}
+                    onClick={reset}
                 >
                     Reset
                 </button>
