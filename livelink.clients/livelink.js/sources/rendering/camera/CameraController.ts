@@ -476,9 +476,22 @@ export class CameraController extends CameraControls {
             if (forward_target_distance !== undefined) {
                 await this.setForwardTarget(forward_target_distance);
             }
+
+            this.#seedFallbackOrbitPoint();
         } finally {
             this.#endTravel();
         }
+    }
+
+    /**
+     * Points the void-pick fallback at the target the camera holds now.
+     *
+     * `orbit_on_cursor.cancel_target_offset` re-applies this point when a press picks nothing, which re-offsets
+     * the camera about a point it no longer sits in front of unless it is kept current. It must not fall back to
+     * the world origin.
+     */
+    #seedFallbackOrbitPoint(): void {
+        this.#orbit_on_cursor.orbit_point = this.getTarget(new Vector3()).toArray() as Vec3;
     }
 
     /**
@@ -640,8 +653,7 @@ export class CameraController extends CameraControls {
             this.setForwardTarget(Math.max(this.distance, this.minDistance));
         }
 
-        // Fallback orbit point used when the pointer picks the void, it must not default to the world origin.
-        this.#orbit_on_cursor.orbit_point = this.getTarget(new Vector3()).toArray() as Vec3;
+        this.#seedFallbackOrbitPoint();
 
         const { keyboard_fly_controls } = this.init_options;
         if (keyboard_fly_controls?.enabled) {
@@ -1101,6 +1113,10 @@ export class CameraController extends CameraControls {
      * worse than a few frames of stillness.
      */
     #setOrbitPointUnderPointer(event: PointerEvent): void {
+        if (this.#travel.count > 0) {
+            return;
+        }
+
         const screen_position = this.#viewport.getScreenPositionFromEvent({ event });
         const prefetched = this.#prefetchedOrbitPointAt(screen_position);
 
@@ -1128,6 +1144,11 @@ export class CameraController extends CameraControls {
      *
      */
     #setOrbitPointAt(world_position: Vec3 | null): void {
+        if (this.#travel.count > 0) {
+            // Picked from a pose the travel has already left, and it would outlive the travel's own target.
+            return;
+        }
+
         if (world_position) {
             // In the controller's space, as the fallback `#initController` seeds it with is.
             const orbit_point = this.#toControllerSpace(world_position);
