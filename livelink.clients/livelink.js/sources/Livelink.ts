@@ -1,7 +1,8 @@
 //------------------------------------------------------------------------------
 import type { Commands, LivelinkCore, Vec2i } from "@3dverse/livelink.core";
 import { DynamicLoader } from "@3dverse/livelink.core";
-import { LivelinkBase, type LivelinkProgressCallback, type UpdateLoopRates } from "@livelink.base/LivelinkBase";
+import { LivelinkBase, type LivelinkProgressCallback } from "@livelink.base/LivelinkBase";
+import type { UpdateLoopRates } from "@livelink.base/updateLoop";
 
 //------------------------------------------------------------------------------
 import type { DecodedFrameConsumer } from "@livelink.base/rendering/streaming/DecodedFrameConsumer";

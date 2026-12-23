@@ -26,42 +26,7 @@ import type { SceneBase } from "./scene/Scene";
 import type { Entity } from "./scene/Entity";
 import type { Session, SessionSelector } from "./session/Session";
 import type { SessionInfo } from "./session/SessionInfo";
-
-/**
- * How early, as a fraction of the update interval, a frame may come and still send the updates. Frame times
- * jitter around the display period, so without slack a rate equal to the refresh rate would skip every frame
- * that lands a fraction of a millisecond early.
- */
-const FRAME_PACING_TOLERANCE = 0.25;
-
-/**
- * How long without a frame before the timer sends the updates instead: frames stop altogether in a hidden tab,
- * and they only ever lag by a few display periods otherwise.
- */
-const FRAME_FALLBACK_DELAY_IN_MS = 100;
-
-/**
- * The frame callbacks of a browser. Node has none, so they are looked up on the global object rather than
- * declared.
- */
-type FrameCallbacks = {
-    requestAnimationFrame(callback: (time: number) => void): number;
-    cancelAnimationFrame(handle: number): void;
-};
-
-/**
- *
- */
-function getFrameCallbacks(): FrameCallbacks | null {
-    const host = globalThis as unknown as Partial<FrameCallbacks>;
-    if (typeof host.requestAnimationFrame !== "function" || typeof host.cancelAnimationFrame !== "function") {
-        return null;
-    }
-    return {
-        requestAnimationFrame: host.requestAnimationFrame.bind(globalThis),
-        cancelAnimationFrame: host.cancelAnimationFrame.bind(globalThis),
-    };
-}
+import { startUpdateLoop, type UpdateLoopRates } from "./updateLoop";
 
 /**
  * Represents the various stages of the Livelink connection process.
@@ -100,35 +65,6 @@ export type LivelinkConnectionStage =
  * @category Main
  */
 export type LivelinkProgressCallback = (stage: LivelinkConnectionStage) => void;
-
-/**
- * The rates at which a client flushes its pending changes to the server.
- *
- * Both must be a finite number in the `(0, 125]` range so that the resulting interval is at least 8 milliseconds.
- *
- * @category Main
- */
-export type UpdateLoopRates = {
-    /**
-     * How many times per second the entity and scene setting changes are sent to the server.
-     * This is the rate at which own edits become visible to everyone, so it bounds
-     * the sample rate of anything animated. In a browser the changes are sent on the frames
-     * closest to that rate, so a rate above the display's refresh rate is capped at one per frame.
-     *
-     * @defaultValue 30
-     */
-    updates_per_second?: number;
-
-    /**
-     * @deprecated
-     *
-     * How many times per second the transient, non-persisted state of this client — broadcast
-     * entities, broadcast scene settings — is sent to the server.
-     *
-     * @defaultValue 1
-     */
-    broadcasts_per_second?: number;
-};
 
 /**
  * What the shared factories ({@link LivelinkBase.start}, {@link LivelinkBase.join_or_start}) need of
@@ -330,14 +266,9 @@ export abstract class LivelinkBase<
     readonly #core: LivelinkCore;
 
     /**
-     * Interval between updates sent to the renderer. In a browser, only the fallback for when no frame runs.
+     * Stops the loop sending the updates to the renderer, while it runs.
      */
-    #update_interval: ReturnType<typeof setInterval> | null = null;
-
-    /**
-     * Frame callback sending the updates to the renderer, in a browser, with the callbacks it was requested from.
-     */
-    #update_frame: { handle: number; callbacks: FrameCallbacks } | null = null;
+    #stop_updates: (() => void) | null = null;
 
     /**
      * Interval between broadcasts sent to the editor.
@@ -858,12 +789,7 @@ export abstract class LivelinkBase<
         // healthy running loop.
         this._stopUpdateLoop();
 
-        const frame_callbacks = getFrameCallbacks();
-        if (frame_callbacks) {
-            this.#startFrameUpdateLoop(frame_callbacks, update_interval_in_ms);
-        } else {
-            this.#update_interval = setInterval(() => this.#sendUpdates(), update_interval_in_ms);
-        }
+        this.#stop_updates = startUpdateLoop(() => this.#sendUpdates(), update_interval_in_ms);
 
         this.#broadcast_interval = setInterval(() => {
             this.#broadcastEntities();
@@ -876,49 +802,13 @@ export abstract class LivelinkBase<
      * Stop the update and broadcast loops.
      */
     protected _stopUpdateLoop(): void {
-        if (this.#update_interval !== null) {
-            clearInterval(this.#update_interval);
-            this.#update_interval = null;
-        }
-
-        if (this.#update_frame !== null) {
-            this.#update_frame.callbacks.cancelAnimationFrame(this.#update_frame.handle);
-            this.#update_frame = null;
-        }
+        this.#stop_updates?.();
+        this.#stop_updates = null;
 
         if (this.#broadcast_interval !== null) {
             clearInterval(this.#broadcast_interval);
             this.#broadcast_interval = null;
         }
-    }
-
-    /**
-     * Sends the updates from the frame callback, on the frames closest to the requested rate, with the
-     * timer only covering the frames that do not run.
-     */
-    #startFrameUpdateLoop(callbacks: FrameCallbacks, update_interval_in_ms: number): void {
-        let next_due = -Infinity;
-        let last_frame_time = performance.now();
-        const frame = (time: number): void => {
-            this.#update_frame = { handle: callbacks.requestAnimationFrame(frame), callbacks };
-            last_frame_time = performance.now();
-            if (time < next_due - update_interval_in_ms * FRAME_PACING_TOLERANCE) {
-                return;
-            }
-            // Behind by more than an interval, after a stall: resume from now rather than send a burst.
-            next_due =
-                time > next_due + update_interval_in_ms
-                    ? time + update_interval_in_ms
-                    : next_due + update_interval_in_ms;
-            this.#sendUpdates();
-        };
-        this.#update_frame = { handle: callbacks.requestAnimationFrame(frame), callbacks };
-
-        this.#update_interval = setInterval(() => {
-            if (performance.now() - last_frame_time >= FRAME_FALLBACK_DELAY_IN_MS) {
-                this.#sendUpdates();
-            }
-        }, update_interval_in_ms);
     }
 
     /**
