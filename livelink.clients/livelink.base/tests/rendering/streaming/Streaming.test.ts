@@ -4,6 +4,11 @@ import type { Commands, Enums, LivelinkCore, Mat4, Queries, RTID, UUID, Vec2i } 
 import { LivelinkBase } from "../../../sources/LivelinkBase";
 import type { AudioConsumer } from "../../../sources/audio/AudioConsumer";
 import type { AudioPacket } from "../../../sources/audio/AudioPacket";
+import type {
+    FrameProfileConsumer,
+    FrameProfileLayout,
+    FrameProfileSample,
+} from "../../../sources/rendering/profiling/FrameProfileConsumer";
 import { EncodedFrameConsumer } from "../../../sources/rendering/streaming/EncodedFrameConsumer";
 import type { EncodedFrame } from "../../../sources/rendering/streaming/EncodedFrame";
 import { Rect } from "../../../sources/rendering/surfaces/Rect";
@@ -111,6 +116,14 @@ class FakeCore extends EventTarget {
         return this.ray_response;
     }
 
+    profile_requests: Array<boolean> = [];
+
+    profileFrames({ enabled }: { enabled: boolean }): void {
+        this.profile_requests.push(enabled);
+    }
+
+    async connect(): Promise<void> {}
+
     async disconnect(): Promise<void> {}
 }
 
@@ -130,6 +143,14 @@ class TestLivelink extends LivelinkBase<Entity, Scene, Session> {
 
     protected _createScene({ core }: { core: LivelinkCore }): Scene {
         return new Scene(this, core);
+    }
+
+    /**
+     * Joins as the SDKs do, the session registering nothing.
+     */
+    async joinAs({ is_headless }: { is_headless: boolean }): Promise<void> {
+        vi.spyOn(this.session, "registerClient").mockResolvedValue(undefined as never);
+        await this._connect({ is_headless });
     }
 }
 
@@ -770,5 +791,112 @@ describe("input and ray casts", () => {
 
         expect(hit).toBeNull();
         expect(core.ray_queries[0].mode).toBe("HighlightAndKeepOldSelection");
+    });
+});
+
+describe("the frame profile", () => {
+    const LAYOUT: FrameProfileLayout = {
+        version: 1,
+        ns_per_tick: 100,
+        cpu_scopes: [{ name: "frame", parent: null }],
+        gpu_command_buffers: [],
+        gpu_graphs: [],
+    };
+    const SAMPLE: FrameProfileSample = {
+        layout_version: 1,
+        gpu_read: 150,
+        cpu_scopes: [{ index: 0, start: 0, duration: 200, run_count: 1 }],
+        gpu_command_buffers: [],
+        gpu_graphs: [],
+    };
+
+    class RecordingProfileConsumer implements FrameProfileConsumer {
+        layouts: Array<FrameProfileLayout> = [];
+        samples: Array<FrameProfileSample> = [];
+
+        consumeFrameProfileLayout({ layout }: { layout: FrameProfileLayout }): void {
+            this.layouts.push(layout);
+        }
+        consumeFrameProfileSample({ sample }: { sample: FrameProfileSample }): void {
+            this.samples.push(sample);
+        }
+    }
+
+    function receiveProfile(): void {
+        core.dispatchEvent(Object.assign(new Event("on-frame-profile-layout-received"), { layout: LAYOUT }));
+        core.dispatchEvent(Object.assign(new Event("on-frame-profile-sample-received"), { sample: SAMPLE }));
+    }
+
+    /**
+     * Joins and registers the client with the renderer, which takes no other request before.
+     */
+    async function joinAndConfigure(): Promise<void> {
+        await livelink.joinAs({ is_headless: false });
+        fullFrame({ width: 128, height: 64 });
+        await livelink.configureRemoteServer({ codec: "h264" });
+    }
+
+    it("is asked of the renderer while it has a consumer, once", async () => {
+        await joinAndConfigure();
+
+        livelink.setFrameProfileConsumer({ frame_profile_consumer: new RecordingProfileConsumer() });
+        livelink.setFrameProfileConsumer({ frame_profile_consumer: new RecordingProfileConsumer() });
+        livelink.setFrameProfileConsumer({ frame_profile_consumer: null });
+        livelink.setFrameProfileConsumer({ frame_profile_consumer: null });
+
+        expect(core.profile_requests).toEqual([true, false]);
+    });
+
+    it("is asked of the renderer once the client is configured, for a consumer set before", async () => {
+        await livelink.joinAs({ is_headless: false });
+        fullFrame({ width: 128, height: 64 });
+
+        livelink.setFrameProfileConsumer({ frame_profile_consumer: new RecordingProfileConsumer() });
+        expect(core.profile_requests).toEqual([]);
+        await livelink.configureRemoteServer({ codec: "h264" });
+
+        expect(core.profile_requests).toEqual([true]);
+    });
+
+    it("is not asked for a consumer removed before the client is configured", async () => {
+        await livelink.joinAs({ is_headless: false });
+        fullFrame({ width: 128, height: 64 });
+
+        livelink.setFrameProfileConsumer({ frame_profile_consumer: new RecordingProfileConsumer() });
+        livelink.setFrameProfileConsumer({ frame_profile_consumer: null });
+        await livelink.configureRemoteServer({ codec: "h264" });
+
+        expect(core.profile_requests).toEqual([]);
+    });
+
+    it("hands the layouts and the samples to its consumer", async () => {
+        await joinAndConfigure();
+        const consumer = new RecordingProfileConsumer();
+        livelink.setFrameProfileConsumer({ frame_profile_consumer: consumer });
+
+        receiveProfile();
+
+        expect(consumer.layouts).toEqual([LAYOUT]);
+        expect(consumer.samples).toEqual([SAMPLE]);
+    });
+
+    it("drops what arrives once its consumer is removed", async () => {
+        await joinAndConfigure();
+        const consumer = new RecordingProfileConsumer();
+        livelink.setFrameProfileConsumer({ frame_profile_consumer: consumer });
+        livelink.setFrameProfileConsumer({ frame_profile_consumer: null });
+
+        receiveProfile();
+
+        expect(consumer.samples).toEqual([]);
+    });
+
+    it("is refused to a headless client, which the renderer profiles nothing for", async () => {
+        await livelink.joinAs({ is_headless: true });
+
+        expect(() =>
+            livelink.setFrameProfileConsumer({ frame_profile_consumer: new RecordingProfileConsumer() }),
+        ).toThrow("headless");
+        expect(core.profile_requests).toEqual([]);
     });
 });

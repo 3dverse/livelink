@@ -26,6 +26,7 @@ export * from "@livelink.base/rendering/streaming/FrameViewport";
 export * from "@livelink.base/rendering/streaming/FrameLayout";
 export * from "@livelink.base/audio/AudioPacket";
 export * from "@livelink.base/audio/AudioConsumer";
+export * from "@livelink.base/rendering/profiling/FrameProfileConsumer";
 export * from "@livelink.base/rendering/streaming/FrameMetaData";
 export * from "@livelink.base/rendering/streaming/EncodedFrame";
 export * from "@livelink.base/rendering/streaming/EncodedFrameConsumer";
