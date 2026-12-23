@@ -13,6 +13,7 @@ import {
     textOf,
     uuid,
 } from "./fakes";
+import { LAYOUT, clientSample, otherClientSample } from "./profile";
 
 //------------------------------------------------------------------------------
 // A scene of two roots, the first with a child that has a child.
@@ -773,5 +774,130 @@ describe("component types", () => {
                 text: "export type LocalTransform = { position: Vec3 };",
             },
         ]);
+    });
+});
+
+//------------------------------------------------------------------------------
+describe("profiling the frames", () => {
+    type ProfileAnswer = {
+        frame_count: number;
+        assets_loaded: boolean;
+        graphs: Array<{ name: string; nodes: Array<{ name: string; median_ms: number; max_ms: number }> }>;
+    };
+
+    // A renderer profiling every frame of the client, its depth node taking as many milliseconds
+    // as the frame's number.
+    function profiledLivelink(): FakeLivelink {
+        const livelink = new FakeLivelink(new FakeScene());
+        livelink.profile = {
+            layouts: [{ from_frame: 0, layout: LAYOUT }],
+            sampleOf: (frame_counter): ReturnType<typeof clientSample> => clientSample({ depth_ms: frame_counter }),
+        };
+        return livelink;
+    }
+
+    it("captures the frames to measure after those to skip, and answers what the renderer spent", async () => {
+        const livelink = profiledLivelink();
+        const { callJson } = await makeHarness({ livelink });
+        await callJson("join_session", { session_id: SESSION_ID });
+
+        const profile = (await callJson("profile_frames", {
+            session_id: SESSION_ID,
+            frame_count: 3,
+            skip_frame_count: 2,
+        })) as ProfileAnswer;
+
+        expect(livelink.requestFrame).toHaveBeenCalledTimes(5);
+        expect(profile.frame_count).toBe(3);
+        expect(profile.assets_loaded).toBe(true);
+        expect(profile.graphs[0].name).toBe("livelink-mcp camera");
+        expect(profile.graphs[0].nodes[0]).toMatchObject({ name: "depth", min_ms: 3, median_ms: 4, max_ms: 5 });
+    });
+
+    it("measures 30 frames after 5 skipped by default", async () => {
+        const livelink = profiledLivelink();
+        const { callJson } = await makeHarness({ livelink });
+        await callJson("join_session", { session_id: SESSION_ID });
+
+        const profile = (await callJson("profile_frames", { session_id: SESSION_ID })) as ProfileAnswer;
+
+        expect(livelink.requestFrame).toHaveBeenCalledTimes(35);
+        expect(profile.frame_count).toBe(30);
+    });
+
+    it("has the renderer profile while it measures only", async () => {
+        const livelink = profiledLivelink();
+        const { callJson } = await makeHarness({ livelink });
+        await callJson("join_session", { session_id: SESSION_ID });
+
+        await callJson("profile_frames", { session_id: SESSION_ID, frame_count: 1, skip_frame_count: 0 });
+
+        expect(livelink.profile_consumers).toEqual([expect.anything(), null]);
+    });
+
+    it("measures again the frames a new layout dropped", async () => {
+        const livelink = profiledLivelink();
+        livelink.profile!.layouts.push({ from_frame: 2, layout: { ...LAYOUT } });
+        const { callJson } = await makeHarness({ livelink });
+        await callJson("join_session", { session_id: SESSION_ID });
+
+        const profile = (await callJson("profile_frames", {
+            session_id: SESSION_ID,
+            frame_count: 2,
+            skip_frame_count: 0,
+        })) as ProfileAnswer;
+
+        expect(livelink.requestFrame).toHaveBeenCalledTimes(3);
+        expect(profile.graphs[0].nodes[0]).toMatchObject({ min_ms: 2, max_ms: 3 });
+    });
+
+    it("fails when the renderer sends no profile, and stops asking for it", async () => {
+        const livelink = new FakeLivelink(new FakeScene());
+        const { call, callJson } = await makeHarness({ livelink });
+        await callJson("join_session", { session_id: SESSION_ID });
+
+        const result = await call("profile_frames", { session_id: SESSION_ID });
+
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain("sent no frame profile");
+        expect(livelink.requestFrame).toHaveBeenCalledTimes(3);
+        expect(livelink.profile_consumer).toBeNull();
+    });
+
+    it("fails when the renderer measures too few of the client's frames, and says how many", async () => {
+        const livelink = profiledLivelink();
+        livelink.profile!.sampleOf = (): ReturnType<typeof otherClientSample> => otherClientSample();
+        const { call, callJson } = await makeHarness({ livelink });
+        await callJson("join_session", { session_id: SESSION_ID });
+
+        const result = await call("profile_frames", { session_id: SESSION_ID, frame_count: 2, skip_frame_count: 1 });
+
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain("measured 0 of the 3 frames to measure in 6 captures");
+        expect(livelink.profile_consumer).toBeNull();
+    });
+
+    it("refuses a profile while another runs in the session", async () => {
+        const livelink = profiledLivelink();
+        const { call, callJson } = await makeHarness({ livelink });
+        await callJson("join_session", { session_id: SESSION_ID });
+
+        const [first, second] = await Promise.all([
+            call("profile_frames", { session_id: SESSION_ID, frame_count: 2 }),
+            call("profile_frames", { session_id: SESSION_ID, frame_count: 2 }),
+        ]);
+
+        expect(first.isError).toBeFalsy();
+        expect(second.isError).toBe(true);
+        expect(textOf(second)).toContain("already being profiled");
+    });
+
+    it("refuses a profile on a session not joined", async () => {
+        const { call } = await makeHarness({ livelink: profiledLivelink() });
+
+        const result = await call("profile_frames", { session_id: SESSION_ID });
+
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain("is not joined");
     });
 });

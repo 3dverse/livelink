@@ -5,6 +5,18 @@ import type { CapturedFrame, Entity, Livelink, UUID, Vec2u16, Vec3 } from "@3dve
 import { ClientFrame, type FrameRequest } from "./ClientFrame";
 import type { Connector } from "./connector";
 import { DeadlineError, withDeadline } from "./deadline";
+import { ClientFrameProfiler, type FrameProfile } from "./FrameProfiler";
+
+/**
+ * The captures a profile makes at most for each frame it is to measure: a layout replaced while
+ * measuring drops the frames measured so far.
+ */
+const MAX_CAPTURES_PER_PROFILED_FRAME = 2;
+
+/**
+ * The captures after which a renderer that sent no profile is taken as sending none.
+ */
+const CAPTURES_WITHOUT_PROFILE = 3;
 
 /**
  * A session the server is connected to.
@@ -21,6 +33,11 @@ type SessionRecord = {
      * The tail of the operations that must not overlap in this session (see {@link SessionRegistry.exclusive}).
      */
     queue: Promise<unknown>;
+
+    /**
+     * Whether the frames are being profiled, which they are one profile at a time.
+     */
+    is_profiling: boolean;
 
     detachListeners: () => void;
 };
@@ -53,6 +70,12 @@ export type ConnectedSession = {
 export type Capture = { frame: CapturedFrame; camera_entity: Entity; assets_loaded: boolean };
 
 /**
+ * What the renderer spent on the frames of the client, and whether the scene's assets had finished
+ * loading.
+ */
+export type ProfiledFrames = FrameProfile & { assets_loaded: boolean };
+
+/**
  * What a pixel of the images shows: the entity hit, null for one this client does not know, and
  * the point hit and the surface's normal there, in world space.
  */
@@ -69,6 +92,7 @@ export class SessionRegistry {
     readonly #timeout_ms: number;
     readonly #join_timeout_ms: number;
     readonly #broadcast_wait_ms: number;
+    readonly #profile_wait_ms: number;
     readonly #records = new Map<UUID, SessionRecord>();
 
     /**
@@ -80,22 +104,27 @@ export class SessionRegistry {
     /**
      * @param params.broadcast_wait_ms - How long leaving waits for pending changes to be broadcast:
      * a little more than the update loop's default broadcast period of one second.
+     * @param params.profile_wait_ms - How long a profile waits for what the renderer measured of a
+     * frame, which arrives apart from the frame's image.
      */
     constructor({
         connector,
         timeout_ms,
         join_timeout_ms,
         broadcast_wait_ms = 1100,
+        profile_wait_ms = 500,
     }: {
         connector: Connector;
         timeout_ms: number;
         join_timeout_ms: number;
         broadcast_wait_ms?: number;
+        profile_wait_ms?: number;
     }) {
         this.#connector = connector;
         this.#timeout_ms = timeout_ms;
         this.#join_timeout_ms = join_timeout_ms;
         this.#broadcast_wait_ms = broadcast_wait_ms;
+        this.#profile_wait_ms = profile_wait_ms;
     }
 
     /**
@@ -187,6 +216,75 @@ export class SessionRegistry {
         }).catch(() => false);
         const frame = await record.frame.capture({ keeps_alpha, timeout_ms: this.#timeout_ms });
         return { frame, camera_entity: record.frame.camera_entity, assets_loaded };
+    }
+
+    /**
+     * Measure what the renderer spends on the frames of a joined session's client: capture frames
+     * with the renderer's profile on, until enough are measured, the first ones left out.
+     *
+     * @throws If the session is already being profiled, or if the renderer does not measure the
+     * frames asked.
+     */
+    async profile({
+        session_id,
+        frame_count,
+        skip_frame_count,
+    }: {
+        session_id: UUID;
+        frame_count: number;
+        skip_frame_count: number;
+    }): Promise<ProfiledFrames> {
+        const record = this.#records.get(session_id);
+        if (!record) {
+            throw notJoined({ session_id });
+        }
+        if (record.is_profiling) {
+            throw new Error(`Session ${session_id} is already being profiled: wait for that profile.`);
+        }
+        const { client_id } = record.livelink.session;
+        if (client_id === null) {
+            throw notJoined({ session_id });
+        }
+
+        record.is_profiling = true;
+        const profiler = new ClientFrameProfiler({ client_id });
+        const wanted_frame_count = skip_frame_count + frame_count;
+        let capture_count = 0;
+        try {
+            const assets_loaded = await withDeadline({
+                promise: record.livelink.scene.waitForAssetsLoaded(),
+                ms: this.#timeout_ms,
+                what: "Loading the assets",
+            }).catch(() => false);
+
+            record.livelink.setFrameProfileConsumer({ frame_profile_consumer: profiler });
+            const max_capture_count = wanted_frame_count * MAX_CAPTURES_PER_PROFILED_FRAME;
+            while (profiler.frame_count < wanted_frame_count && capture_count < max_capture_count) {
+                if (capture_count >= CAPTURES_WITHOUT_PROFILE && !profiler.has_received_layout) {
+                    throw new Error(
+                        "The renderer sent no frame profile: the renderer, or the gateway it is reached " +
+                            "through, may be too old to profile frames.",
+                    );
+                }
+                const frameProfiled = profiler.expectFrame({ timeout_ms: this.#profile_wait_ms });
+                await record.frame.capture({ keeps_alpha: false, timeout_ms: this.#timeout_ms });
+                capture_count++;
+                await frameProfiled();
+            }
+
+            if (profiler.frame_count < wanted_frame_count) {
+                throw new Error(
+                    `The renderer measured ${profiler.frame_count} of the ${wanted_frame_count} frames to ` +
+                        `measure in ${capture_count} captures.`,
+                );
+            }
+            return { ...profiler.statistics({ skip_frame_count }), assets_loaded };
+        } finally {
+            record.is_profiling = false;
+            if (this.#records.get(session_id) === record) {
+                record.livelink.setFrameProfileConsumer({ frame_profile_consumer: null });
+            }
+        }
     }
 
     /**
@@ -403,6 +501,7 @@ export class SessionRegistry {
             livelink,
             frame,
             queue: Promise.resolve(),
+            is_profiling: false,
             detachListeners: () => session.removeEventListener("on-disconnected", onDisconnected),
         };
         this.#records.set(session_id, record);
