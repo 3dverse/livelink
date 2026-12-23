@@ -6,6 +6,12 @@ import { InvalidSizeError } from "./InvalidSizeError";
 import { OutOfBoundsError } from "./OutOfBoundsError";
 
 /**
+ * Overflow tolerated, in CSS pixels: browsers snap each box to a fraction of a pixel,
+ * so elements that exactly fill their parent can exceed it slightly.
+ */
+const SUBPIXEL_TOLERANCE = 0.5 as const;
+
+/**
  * The position and size of a DOM element inside its parent element, relative to the parent.
  *
  * @param params
@@ -39,19 +45,24 @@ export function relativeRectFromDomElements({
     };
 
     if (
-        relativePos.left < 0 ||
-        relativePos.top < 0 ||
-        relativePos.left + rect.width > parentRect.width ||
-        relativePos.top + rect.height > parentRect.height
+        relativePos.left < -SUBPIXEL_TOLERANCE ||
+        relativePos.top < -SUBPIXEL_TOLERANCE ||
+        relativePos.left + rect.width > parentRect.width + SUBPIXEL_TOLERANCE ||
+        relativePos.top + rect.height > parentRect.height + SUBPIXEL_TOLERANCE
     ) {
         throw new OutOfBoundsError(rect, parentRect);
     }
 
     const PRECISION = 6 as const;
+    const round = (value: number): number => parseFloat(value.toPrecision(PRECISION));
+
+    // Clamp so that neither the tolerated overflow nor the rounding leaves the [0,1] range.
+    const left = Math.max(0, round(relativePos.left / parentRect.width));
+    const top = Math.max(0, round(relativePos.top / parentRect.height));
     return new RelativeRect({
-        left: parseFloat((relativePos.left / parentRect.width).toPrecision(PRECISION)),
-        top: parseFloat((relativePos.top / parentRect.height).toPrecision(PRECISION)),
-        width: parseFloat((rect.width / parentRect.width).toPrecision(PRECISION)),
-        height: parseFloat((rect.height / parentRect.height).toPrecision(PRECISION)),
+        left,
+        top,
+        width: Math.min(round(rect.width / parentRect.width), 1 - left),
+        height: Math.min(round(rect.height / parentRect.height), 1 - top),
     });
 }
