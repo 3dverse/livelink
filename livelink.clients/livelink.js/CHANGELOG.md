@@ -1,5 +1,21 @@
 # @3dverse/livelink
 
+## 0.10.0
+
+### Minor Changes
+
+- feat!: play the audio of a scene only when the application asks
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
+  - feat: hand the renderer's profile of each frame to a consumer
+  - chore: update the dependencies to their latest minor and patch versions
+
+- chore: update the dependencies to their latest minor and patch versions
+- feat: hand the renderer's profile of each frame to a consumer
+
 ## 0.9.4
 
 ### Patch Changes

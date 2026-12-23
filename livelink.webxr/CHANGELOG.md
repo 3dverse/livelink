@@ -1,5 +1,19 @@
 # @3dverse/livelink-webxr
 
+## 0.8.7
+
+### Patch Changes
+
+- chore: update the dependencies to their latest minor and patch versions
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @3dverse/livelink@0.10.0
+  - @3dverse/livelink-react@0.4.0
+  - @3dverse/livelink-react-ui@0.3.32
+
 ## 0.8.6
 
 ### Patch Changes

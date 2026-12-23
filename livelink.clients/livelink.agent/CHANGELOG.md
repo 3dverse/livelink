@@ -1,5 +1,17 @@
 # @3dverse/livelink-agent
 
+## 0.6.6
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
+  - feat: hand the renderer's profile of each frame to a consumer
+  - chore: update the dependencies to their latest minor and patch versions
+
+- chore: update the dependencies to their latest minor and patch versions
+- feat: hand the renderer's profile of each frame to a consumer
+
 ## 0.6.5
 
 ### Patch Changes

@@ -1,5 +1,18 @@
 # @3dverse/livelink-react-ui
 
+## 0.3.32
+
+### Patch Changes
+
+- chore: update the dependencies to their latest minor and patch versions
+- feat(livelink.react.ui): add an experimental frame profiler
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @3dverse/livelink@0.10.0
+  - @3dverse/livelink-react@0.4.0
+
 ## 0.3.31
 
 ### Patch Changes
