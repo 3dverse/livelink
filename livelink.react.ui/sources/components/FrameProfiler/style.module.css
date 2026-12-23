@@ -1,0 +1,217 @@
+.container {
+    display: flex;
+    flex-direction: column;
+    gap: var(--3dverse-spacing-2);
+    width: 100%;
+    min-height: 0;
+
+    font-size: var(--3dverse-font-size-2xs);
+}
+
+/* What scrolls under the header, when the profiler is given less height than it takes. */
+.body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--3dverse-spacing-2);
+    min-height: 0;
+    overflow-y: auto;
+
+    /* Its parts keep their height, so that it scrolls. */
+    & > * {
+        flex: none;
+    }
+}
+
+.tables {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
+    align-items: start;
+    gap: var(--3dverse-spacing-2) var(--3dverse-spacing-4);
+
+    & > * {
+        min-width: 0;
+    }
+}
+
+/* A panel of its own over its parent, placed by the application's class or style. */
+.floating {
+    position: absolute;
+    width: auto;
+    padding: var(--3dverse-spacing-2) var(--3dverse-spacing-4);
+
+    background-color: color-mix(in srgb, var(--3dverse-color-bg-underground) 70%, transparent);
+    backdrop-filter: blur(24px);
+    border: 1px solid var(--3dverse-color-border-tertiary-alpha);
+    border-radius: var(--3dverse-border-radius-lg);
+    transition:
+        opacity 0.2s,
+        background-color 0.2s,
+        backdrop-filter 0.2s;
+
+    outline: none;
+
+    /* Almost see through until clicked, and again once something else is. */
+    &:not(:focus-within) {
+        opacity: 0.35;
+        background-color: color-mix(in srgb, var(--3dverse-color-bg-underground) 10%, transparent);
+        backdrop-filter: none;
+    }
+}
+
+.handle {
+    cursor: move;
+    touch-action: none;
+    user-select: none;
+}
+
+.grip {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 1rem;
+    height: 1rem;
+
+    border-right: 2px solid var(--3dverse-color-content-tertiary);
+    border-bottom: 2px solid var(--3dverse-color-content-tertiary);
+    border-bottom-right-radius: var(--3dverse-border-radius-lg);
+    cursor: nwse-resize;
+    touch-action: none;
+}
+
+.hidden {
+    display: none;
+}
+
+.header {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--3dverse-spacing-3);
+}
+
+.title {
+    font-size: var(--3dverse-font-size-xs);
+    font-weight: 600;
+}
+
+.badge {
+    padding: 0 var(--3dverse-spacing-2);
+
+    border: 1px solid var(--3dverse-color-warning);
+    border-radius: var(--3dverse-border-radius-md);
+    color: var(--3dverse-color-warning);
+    font-size: var(--3dverse-font-size-3xs);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.figure {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--3dverse-spacing-1);
+}
+
+.swatch {
+    width: 0.6em;
+    height: 0.6em;
+    border-radius: 2px;
+}
+
+.cpu {
+    background-color: var(--3dverse-color-accent);
+}
+
+.idle {
+    background-color: color-mix(in srgb, var(--3dverse-color-accent) 35%, transparent);
+}
+
+.gpu {
+    background-color: var(--3dverse-color-positive);
+}
+
+.value,
+.number {
+    font-variant-numeric: tabular-nums;
+}
+
+.note {
+    color: var(--3dverse-color-content-tertiary);
+}
+
+.spacer {
+    flex: 1;
+}
+
+.button {
+    padding: 0 var(--3dverse-spacing-2);
+
+    background-color: var(--3dverse-color-bg-foreground);
+    border: 1px solid var(--3dverse-color-border-secondary);
+    border-radius: var(--3dverse-border-radius-md);
+    color: inherit;
+    cursor: pointer;
+
+    &:hover {
+        background-color: var(--3dverse-color-bg-overground);
+    }
+}
+
+.history {
+    flex: none;
+    width: 100%;
+
+    background-color: color-mix(in srgb, var(--3dverse-color-bg-underground) 35%, transparent);
+    border-radius: var(--3dverse-border-radius-md);
+    cursor: pointer;
+}
+
+.flame {
+    position: relative;
+}
+
+.flameCanvas {
+    display: block;
+    width: 100%;
+
+    background-color: color-mix(in srgb, var(--3dverse-color-bg-underground) 35%, transparent);
+    border-radius: var(--3dverse-border-radius-md);
+    cursor: grab;
+    touch-action: none;
+}
+
+.tooltip {
+    position: absolute;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    max-width: 24rem;
+    padding: var(--3dverse-spacing-1) var(--3dverse-spacing-2);
+
+    background-color: var(--3dverse-color-bg-overground);
+    border: 1px solid var(--3dverse-color-border-secondary);
+    border-radius: var(--3dverse-border-radius-md);
+    pointer-events: none;
+}
+
+.table {
+    width: 100%;
+    border-collapse: collapse;
+
+    & th {
+        color: var(--3dverse-color-content-tertiary);
+        font-weight: normal;
+        text-align: left;
+    }
+
+    & th,
+    & td {
+        padding: 1px var(--3dverse-spacing-2) 1px 0;
+        overflow-wrap: anywhere;
+    }
+
+    & .number {
+        text-align: right;
+        white-space: nowrap;
+    }
+}

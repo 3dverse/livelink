@@ -3,7 +3,17 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
-import type { FrameViewport, ImageFrameConsumer, Livelink, SessionInfo, UUID, Vec2 } from "@3dverse/livelink-agent";
+import type {
+    FrameProfileConsumer,
+    FrameProfileLayout,
+    FrameProfileSample,
+    FrameViewport,
+    ImageFrameConsumer,
+    Livelink,
+    SessionInfo,
+    UUID,
+    Vec2,
+} from "@3dverse/livelink-agent";
 import type { Connector } from "../sources/connector";
 import { createServer } from "../sources/server";
 import { SessionRegistry } from "../sources/SessionRegistry";
@@ -11,6 +21,7 @@ import { SessionRegistry } from "../sources/SessionRegistry";
 //------------------------------------------------------------------------------
 export const SCENE_ID = "00000000-0000-4000-8000-00000000cafe";
 export const SESSION_ID = "00000000-0000-4000-8000-0000000005e5";
+export const CLIENT_ID = "00000000-0000-4000-8000-00000000c11e";
 
 //------------------------------------------------------------------------------
 export function uuid(n: number): UUID {
@@ -135,6 +146,7 @@ export class FakeLivelink {
     readonly session: EventTarget & {
         session_id: UUID;
         scene_id: UUID;
+        client_id: UUID | null;
         info: SessionInfo;
         has_been_created: boolean;
     };
@@ -146,6 +158,7 @@ export class FakeLivelink {
         this.session = Object.assign(new EventTarget(), {
             session_id,
             scene_id: SCENE_ID,
+            client_id: CLIENT_ID,
             info: { session_id, scene_id: SCENE_ID, is_transient_session: is_transient, scene_name: "Test scene" },
             has_been_created: false,
         });
@@ -192,6 +205,7 @@ export class FakeLivelink {
             return;
         }
         const frame_counter = ++this.frame_counter;
+        this.#sendProfile({ frame_counter });
         const signature = image_format === "png" ? [0x89, 0x50, 0x4e, 0x47] : [0xff, 0xd8];
         queueMicrotask(() =>
             this.consumer!.consumeEncodedFrame({
@@ -207,6 +221,39 @@ export class FakeLivelink {
             }),
         );
     });
+
+    // The renderer's profile: the layouts it sends, each from a frame on, and the sample of a frame.
+    // It sends them while there is a consumer, a layout first.
+    profile: {
+        layouts: Array<{ from_frame: number; layout: FrameProfileLayout }>;
+        sampleOf: (frame_counter: number) => FrameProfileSample | null;
+    } | null = null;
+    profile_consumer: FrameProfileConsumer | null = null;
+    readonly profile_consumers: Array<FrameProfileConsumer | null> = [];
+    #layout_sent: FrameProfileLayout | null = null;
+
+    setFrameProfileConsumer = vi.fn(
+        ({ frame_profile_consumer }: { frame_profile_consumer: FrameProfileConsumer | null }): void => {
+            this.profile_consumers.push(frame_profile_consumer);
+            this.profile_consumer = frame_profile_consumer;
+            this.#layout_sent = null;
+        },
+    );
+
+    #sendProfile({ frame_counter }: { frame_counter: number }): void {
+        if (!this.profile || !this.profile_consumer) {
+            return;
+        }
+        const layout = this.profile.layouts.filter(({ from_frame }) => from_frame <= frame_counter).at(-1)?.layout;
+        if (layout && layout !== this.#layout_sent) {
+            this.#layout_sent = layout;
+            this.profile_consumer.consumeFrameProfileLayout({ layout });
+        }
+        const sample = this.profile.sampleOf(frame_counter);
+        if (sample) {
+            this.profile_consumer.consumeFrameProfileSample({ sample });
+        }
+    }
 
     // What the renderer finds through a camera: nothing, unless a test says otherwise.
     castScreenSpaceRay = vi.fn(
@@ -257,6 +304,7 @@ export async function makeHarness({
         timeout_ms,
         join_timeout_ms: timeout_ms,
         broadcast_wait_ms: 0,
+        profile_wait_ms: 20,
     });
     const server = createServer({ sessions, version: "0.0.0-test" });
 

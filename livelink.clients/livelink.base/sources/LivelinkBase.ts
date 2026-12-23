@@ -17,6 +17,7 @@ import type { LivelinkInstance } from "./LivelinkInstance";
 import { getApiUrl, setApiUrl } from "./config/api";
 import { computeIntervalInMs } from "./rates";
 import type { AudioConsumer } from "./audio/AudioConsumer";
+import type { FrameProfileConsumer } from "./rendering/profiling/FrameProfileConsumer";
 import type { EncodedFrameConsumer } from "./rendering/streaming/EncodedFrameConsumer";
 import type { FrameViewport } from "./rendering/streaming/FrameViewport";
 import type { FrameCapture } from "./rendering/streaming/ImageFormat";
@@ -317,6 +318,17 @@ export abstract class LivelinkBase<
     #is_headless: boolean | null = null;
 
     /**
+     * The consumer of the frame profile, which the renderer sends while there is one.
+     */
+    #frame_profile_consumer: FrameProfileConsumer | null = null;
+
+    /**
+     * Whether the client is registered with the renderer, which takes no other request of the
+     * client before.
+     */
+    #is_configured: boolean = false;
+
+    /**
      * The activity watcher disconnects the session if no activity is detected for a certain amount
      * of time.
      */
@@ -492,7 +504,12 @@ export abstract class LivelinkBase<
             throw new Error("A headless client renders nothing: join with is_headless: false to stream.");
         }
 
-        return await this.#stream.configure({ codec, supported_devices });
+        const response = await this.#stream.configure({ codec, supported_devices });
+        this.#is_configured = true;
+        if (this.#frame_profile_consumer !== null) {
+            this.#core.profileFrames({ enabled: true });
+        }
+        return response;
     }
 
     /**
@@ -618,6 +635,33 @@ export abstract class LivelinkBase<
     }: Partial<FrameCapture> = {}): Promise<void> {
         await Promise.all([this.#sendEntityUpdates(), this.#sendSceneSettingsUpdates()]);
         this.#stream.requestFrame({ frame_capture: { image_format, composite_filter, keeps_alpha } });
+    }
+
+    /**
+     * Set the consumer of the profile of the frames, or none. The renderer sends this client the
+     * profile of every frame it renders while there is a consumer: first a layout, then a sample
+     * per frame, those of the other clients' frames included. One more sample may arrive after
+     * the consumer is removed, and is dropped.
+     *
+     * A consumer set before the client is configured (see {@link configureRemoteServer}) starts
+     * receiving once it is.
+     *
+     * @param params
+     * @param params.frame_profile_consumer The consumer, or null to stop receiving the profile.
+     *
+     * @throws If the client joined as a headless client, which the renderer profiles nothing for.
+     */
+    setFrameProfileConsumer({ frame_profile_consumer }: { frame_profile_consumer: FrameProfileConsumer | null }): void {
+        if (this.#is_headless) {
+            throw new Error("A headless client renders nothing: join with is_headless: false to profile frames.");
+        }
+
+        const was_enabled = this.#frame_profile_consumer !== null;
+        const enabled = frame_profile_consumer !== null;
+        this.#frame_profile_consumer = frame_profile_consumer;
+        if (this.#is_configured && enabled !== was_enabled) {
+            this.#core.profileFrames({ enabled });
+        }
     }
 
     /**
@@ -902,6 +946,8 @@ export abstract class LivelinkBase<
         this.#core.addEventListener("on-client-connected", this.#onClientConnectedEvent);
         this.#core.addEventListener("on-clients-disconnected", this.#onClientsDisconnectedEvent);
         this.#core.addEventListener("on-asset-loading-status-received", this.scene._onAssetLoadingStatusReceived);
+        this.#core.addEventListener("on-frame-profile-layout-received", this.#onFrameProfileLayoutReceived);
+        this.#core.addEventListener("on-frame-profile-sample-received", this.#onFrameProfileSampleReceived);
     }
 
     /**
@@ -923,7 +969,23 @@ export abstract class LivelinkBase<
         this.#core.removeEventListener("on-client-connected", this.#onClientConnectedEvent);
         this.#core.removeEventListener("on-clients-disconnected", this.#onClientsDisconnectedEvent);
         this.#core.removeEventListener("on-asset-loading-status-received", this.scene._onAssetLoadingStatusReceived);
+        this.#core.removeEventListener("on-frame-profile-layout-received", this.#onFrameProfileLayoutReceived);
+        this.#core.removeEventListener("on-frame-profile-sample-received", this.#onFrameProfileSampleReceived);
     }
+
+    /**
+     *
+     */
+    #onFrameProfileLayoutReceived = ({ layout }: Events.FrameProfileLayoutEvent): void => {
+        this.#frame_profile_consumer?.consumeFrameProfileLayout({ layout });
+    };
+
+    /**
+     *
+     */
+    #onFrameProfileSampleReceived = ({ sample }: Events.FrameProfileSampleEvent): void => {
+        this.#frame_profile_consumer?.consumeFrameProfileSample({ sample });
+    };
 
     /**
      *

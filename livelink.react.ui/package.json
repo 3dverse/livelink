@@ -29,25 +29,25 @@
   "homepage": "https://github.com/3dverse/livelink#readme",
   "devDependencies": {
     "@3dverse/design-tokens": "^0.1.20",
-    "@chromatic-com/storybook": "^5.6.1",
-    "@storybook/addon-docs": "^11.0.1",
-    "@storybook/addon-themes": "^11.0.1",
-    "@storybook/react-vite": "^11.0.1",
-    "@types/node": "^25.9.1",
+    "@chromatic-com/storybook": "^5.6.2",
+    "@storybook/addon-docs": "^11.1.0",
+    "@storybook/addon-themes": "^11.1.0",
+    "@storybook/react-vite": "^11.1.0",
+    "@types/node": "^25.9.13",
     "@types/three": "0.184.1",
     "clsx": "^2.1.1",
-    "esbuild": "^0.28.0",
+    "esbuild": "^0.28.2",
     "esbuild-css-modules-plugin": "^3.1.5",
     "npm-run-all": "^4.1.5",
-    "rimraf": "^6.1.3",
-    "storybook": "^11.0.1",
-    "swiper": "^12.1.4",
+    "rimraf": "^6.1.6",
+    "storybook": "^11.1.0",
+    "swiper": "^12.2.0",
     "three": "^0.184.0",
     "typescript": "^6.0.3"
   },
   "peerDependencies": {
-    "@3dverse/livelink": "^0.9.0",
-    "@3dverse/livelink-react": "^0.3.0",
+    "@3dverse/livelink": "^0.9.0 || ^0.10.0",
+    "@3dverse/livelink-react": "^0.3.0 || ^0.4.0",
     "@types/react": ">=18.2.0",
     "@types/react-dom": ">=18.2.0",
     "react": ">= 18.2.0",
@@ -56,6 +56,6 @@
     "three": ">=0.170.0"
   },
   "dependencies": {
-    "nipplejs": "^1.0.3"
+    "nipplejs": "^1.0.4"
   }
 }
