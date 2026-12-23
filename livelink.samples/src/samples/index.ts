@@ -68,6 +68,7 @@ import MPR from "./advanced/x-multiplanar-reconstruction/manifest";
 import ThreeTransformControls from "./advanced/x-three-transform-controls/manifest";
 import ScriptEvents from "./advanced/x-script-events/manifest";
 import Audio from "./advanced/x-audio/manifest";
+import FrameProfiler from "./advanced/x-frame-profiler/manifest";
 import Material from "./advanced/x-material/manifest";
 import HeadlessClient from "./advanced/x-headless-client/manifest";
 import ImageCaptureClient from "./advanced/x-image-capture-client/manifest";
@@ -177,6 +178,7 @@ export default [
             ThreeTransformControls,
             ScriptEvents,
             Audio,
+            FrameProfiler,
             Material,
             HeadlessClient,
             ImageCaptureClient,
