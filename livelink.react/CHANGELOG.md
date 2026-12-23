@@ -1,5 +1,20 @@
 # @3dverse/livelink-react
 
+## 0.4.0
+
+### Minor Changes
+
+- feat!: play the audio of a scene only when the application asks
+
+### Patch Changes
+
+- chore: update the dependencies to their latest minor and patch versions
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @3dverse/livelink@0.10.0
+
 ## 0.3.1
 
 ### Patch Changes

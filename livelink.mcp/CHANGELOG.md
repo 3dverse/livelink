@@ -1,5 +1,13 @@
 # @3dverse/livelink-mcp
 
+## 0.1.6
+
+### Patch Changes
+
+- feat(livelink.mcp): measure what the renderer spends on the camera's frames
+- chore: update the dependencies to their latest minor and patch versions
+- feat: hand the renderer's profile of each frame to a consumer
+
 ## 0.1.5
 
 ### Patch Changes
