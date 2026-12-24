@@ -1,6 +1,6 @@
 //------------------------------------------------------------------------------
 // Stand-in for the `node-opcua-client` package, which this repository deliberately does not install
-// (see `sources/data/transports/optional-peers.d.ts`). `vitest.config.ts` aliases the module id
+// (see `sources/data/transports/optional-peers.d.ts`). `vitest.config.mts` aliases the module id
 // here, so `OpcUaTransport`'s lazy `import("node-opcua-client")` lands on this file and the
 // transport can be driven end to end — connect, subscribe, sample, tear down — without a server.
 //

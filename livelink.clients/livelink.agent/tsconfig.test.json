@@ -3,5 +3,5 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["./sources", "./tests", "./vitest.config.ts"]
+  "include": ["./sources", "./tests", "./vitest.config.mts"]
 }
