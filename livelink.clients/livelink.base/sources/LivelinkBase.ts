@@ -26,6 +26,7 @@ import type { SceneBase } from "./scene/Scene";
 import type { Entity } from "./scene/Entity";
 import type { Session, SessionSelector } from "./session/Session";
 import type { SessionInfo } from "./session/SessionInfo";
+import { startUpdateLoop, type UpdateLoopRates } from "./updateLoop";
 
 /**
  * Represents the various stages of the Livelink connection process.
@@ -64,34 +65,6 @@ export type LivelinkConnectionStage =
  * @category Main
  */
 export type LivelinkProgressCallback = (stage: LivelinkConnectionStage) => void;
-
-/**
- * The rates at which a client flushes its pending changes to the server.
- *
- * Both must be a finite number in the `(0, 125]` range so that the resulting interval is at least 8 milliseconds.
- *
- * @category Main
- */
-export type UpdateLoopRates = {
-    /**
-     * How many times per second the entity and scene setting changes are sent to the server.
-     * This is the rate at which own edits become visible to everyone, so it bounds
-     * the sample rate of anything animated.
-     *
-     * @defaultValue 30
-     */
-    updates_per_second?: number;
-
-    /**
-     * @deprecated
-     *
-     * How many times per second the transient, non-persisted state of this client — broadcast
-     * entities, broadcast scene settings — is sent to the server.
-     *
-     * @defaultValue 1
-     */
-    broadcasts_per_second?: number;
-};
 
 /**
  * What the shared factories ({@link LivelinkBase.start}, {@link LivelinkBase.join_or_start}) need of
@@ -293,9 +266,9 @@ export abstract class LivelinkBase<
     readonly #core: LivelinkCore;
 
     /**
-     * Interval between updates sent to the renderer.
+     * Stops the loop sending the updates to the renderer, while it runs.
      */
-    #update_interval: ReturnType<typeof setInterval> | null = null;
+    #stop_updates: (() => void) | null = null;
 
     /**
      * Interval between broadcasts sent to the editor.
@@ -795,6 +768,8 @@ export abstract class LivelinkBase<
      * Does nothing once the instance is disconnected: `disconnect()` early-returns on every later
      * call, so intervals installed after it would never be cleared again.
      *
+     * In a browser the updates go out on frames, with the timer only covering the frames that do not run.
+     *
      * @throws RangeError if a rate falls outside the accepted range.
      */
     protected _startUpdateLoop({ updates_per_second = 30, broadcasts_per_second = 1 }: UpdateLoopRates = {}): void {
@@ -814,10 +789,7 @@ export abstract class LivelinkBase<
         // healthy running loop.
         this._stopUpdateLoop();
 
-        this.#update_interval = setInterval(() => {
-            this._updateEntities();
-            this.#updateSceneSettings();
-        }, update_interval_in_ms);
+        this.#stop_updates = startUpdateLoop(() => this.#sendUpdates(), update_interval_in_ms);
 
         this.#broadcast_interval = setInterval(() => {
             this.#broadcastEntities();
@@ -830,15 +802,21 @@ export abstract class LivelinkBase<
      * Stop the update and broadcast loops.
      */
     protected _stopUpdateLoop(): void {
-        if (this.#update_interval !== null) {
-            clearInterval(this.#update_interval);
-            this.#update_interval = null;
-        }
+        this.#stop_updates?.();
+        this.#stop_updates = null;
 
         if (this.#broadcast_interval !== null) {
             clearInterval(this.#broadcast_interval);
             this.#broadcast_interval = null;
         }
+    }
+
+    /**
+     *
+     */
+    #sendUpdates(): void {
+        this._updateEntities();
+        this.#updateSceneSettings();
     }
 
     /**

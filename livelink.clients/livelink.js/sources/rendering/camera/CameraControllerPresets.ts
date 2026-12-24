@@ -6,8 +6,17 @@
  * @category Camera
  */
 import { ACTION } from "@3dverse/livelink-camera-controls";
-import { CameraControllerPreset } from "./CameraControllerPreset";
+import { CameraControllerPreset, default_speed_kmh } from "./CameraControllerPreset";
 import { Vec3 } from "@3dverse/livelink.core";
+
+/** Metres per second, the unit `truckSpeed` carries once `scaleTruckSpeed` is off. */
+const DEFAULT_SPEED = default_speed_kmh / 3.6;
+
+/**
+ * Seconds of travel a touch drag of one viewport height covers, against one for a mouse: a finger crosses a
+ * phone screen, a mouse a desktop one.
+ */
+const TOUCH_DRAG_SECONDS = 5;
 
 /**
  * The default camera controller preset designed to function as a simple orbital camera.
@@ -29,6 +38,13 @@ export const orbital: CameraControllerPreset = Object.freeze({
     id: "orbital",
 
     //--------------------------------------------------------------------------
+    // livelink-camera-controls/CameraControls properties
+    /** Invert speed for the camera to follow the mouse cursor direction during truck action */
+    truckSpeed: -DEFAULT_SPEED,
+    scaleTruckSpeed: false,
+    touchTruckSpeedFactor: TOUCH_DRAG_SECONDS,
+
+    //--------------------------------------------------------------------------
     // CameraController properties
     middle_button_emulation: { enabled: false },
     last_button_preemption: { enabled: true },
@@ -37,6 +53,7 @@ export const orbital: CameraControllerPreset = Object.freeze({
     init_options: {
         /** init target at world origin*/
         target: [0, 0, 0] as Vec3,
+        motion_input: { keyboard: true, gamepad: true },
     },
 });
 
@@ -81,7 +98,9 @@ export const pointer_locked_orbital: CameraControllerPreset = Object.freeze({
         three: ACTION.TOUCH_TRUCK,
     },
     /** Invert speed for the camera to follow the mouse cursor direction during truck action */
-    truckSpeed: -2.0,
+    truckSpeed: -DEFAULT_SPEED,
+    scaleTruckSpeed: false,
+    touchTruckSpeedFactor: TOUCH_DRAG_SECONDS,
     dollyToCursor: true,
     /** Allow to "pass through wall" thanks to `infinityDolly: true` and `minDistance: 0.5` */
     infinityDolly: true,
@@ -103,6 +122,11 @@ export const pointer_locked_orbital: CameraControllerPreset = Object.freeze({
         /** Useful to detect simple click because once locked, the pointer position remains unchanged */
         on_drag_threshold_in_pixels: 10,
     },
+
+    /** CameraController init options */
+    init_options: {
+        motion_input: { keyboard: true, gamepad: true },
+    },
 });
 
 /**
@@ -117,8 +141,8 @@ export const pointer_locked_orbital: CameraControllerPreset = Object.freeze({
  *
  * Touch controls:
  *  + 1 finger: rotate
- *  + 2 fingers: truck or dolly with pinch gesture
- *  + 3 fingers: screen pan
+ *  + 2 fingers: a stick, forward and strafe; drag further from where the fingers went down to go faster
+ *  + 3 fingers: a stick, rise and strafe
  *
  * @category Camera
  */
@@ -138,11 +162,10 @@ export const fly: CameraControllerPreset = Object.freeze({
         two: ACTION.TOUCH_SCREEN_PAN,
         three: ACTION.TOUCH_TRUCK,
     },
-    /**
-     * Invert speed for the camera to follow the mouse cursor direction during truck action.
-     * Beware truck speed needs to be relative to target distance.
-     */
-    truckSpeed: -3.0 / 1e-3,
+    /** Invert speed for the camera to follow the mouse cursor direction during truck action. */
+    truckSpeed: -DEFAULT_SPEED,
+    scaleTruckSpeed: false,
+    touchTruckSpeedFactor: TOUCH_DRAG_SECONDS,
 
     /** Allow to "pass through wall" thanks to `infinityDolly: true` and `minDistance: 0.5` */
     infinityDolly: true,
@@ -151,6 +174,8 @@ export const fly: CameraControllerPreset = Object.freeze({
 
     //--------------------------------------------------------------------------
     // CameraController properties
+    touch_stick: { enabled: true },
+
     lock_pointer: {
         aim: "on-drag" as const,
         /** Useful to detect simple click because once locked, the pointer position remains unchanged */
@@ -161,10 +186,6 @@ export const fly: CameraControllerPreset = Object.freeze({
     init_options: {
         /** In order to achieve FPS look the target distance is set to epsilon */
         forward_target_distance: 1e-3,
-        /** Use the keyboard fly controls accessible through `CameraController.keyboard_fly_controls` */
-        keyboard_fly_controls: {
-            enabled: true,
-            speed_multiplier: 2e-6,
-        },
+        motion_input: { keyboard: true, gamepad: true },
     },
 });

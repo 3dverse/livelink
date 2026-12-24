@@ -3,6 +3,18 @@ import { MouseButtons, Touches } from "@3dverse/livelink-camera-controls";
 import { Vec3 } from "@3dverse/livelink.core";
 
 /**
+ * Default camera speed of every preset, in km/h: a walk. See {@link CameraController.speed_kmh} for what a
+ * speed means to a drag and to a held input.
+ *
+ * Declared here rather than beside the presets because that module is re-exported as the
+ * `CameraControllerPresets` namespace, which callers enumerate to list the presets; a non-preset export
+ * there widens every entry's type.
+ *
+ * @category Camera
+ */
+export const default_speed_kmh = 5;
+
+/**
  * Aim of the pointer lock:
  *  - `"off"`: disable pointer lock.
  *  - `"always"`: lock pointer as soon as the pointer is down and never unlock it.
@@ -25,16 +37,18 @@ export type CameraControllerInitOptions = {
     target?: Vec3;
     /**
      * Set the default target at a distance in the direction of the camera from its current position, through
-     * {@link CameraController.setForwardTarget}. Beware truck speed is relative to target distance.
+     * {@link CameraController.setForwardTarget}.
      */
     forward_target_distance?: number;
-    keyboard_fly_controls?: {
-        /** Use the keyboard fly controls */
-        enabled: boolean;
-        /**
-         * Alter keyboard fly controls truck speed. Beware truck speed is relative to target distance.
-         */
-        speed_multiplier?: number;
+    /**
+     * Move continuously while a key is held or a gamepad stick is pushed, at
+     * {@link CameraController.speed_kmh}. Omitted, held inputs do nothing.
+     */
+    motion_input?: {
+        /** Bind the keyboard: WASD or the arrow keys, Q and E or the right Control and Shift keys. */
+        keyboard?: boolean;
+        /** Read the first connected gamepad's left stick and triggers. */
+        gamepad?: boolean;
     };
 };
 
@@ -56,6 +70,12 @@ export type CameraControllerPreset = {
     touches?: Partial<Touches>;
     /** Speed of drag for truck and pedestal **/
     truckSpeed?: number;
+    /** Scale the truck speed with the target distance and the field of view */
+    scaleTruckSpeed?: boolean;
+    /** Multiplier of the truck speed for touch drags only */
+    touchTruckSpeedFactor?: number;
+    /** Rotation of a locked pointer, in degrees per unit of `PointerEvent.movementX` */
+    pointerRotateSensitivity?: number;
     /** Speed of dollying */
     dollySpeed?: number;
     /** Speed of azimuth rotation */
@@ -96,6 +116,15 @@ export type CameraControllerPreset = {
     double_click_to_target?: {
         /** Enable for a double click or a double tap to look at the point picked under the pointer */
         enabled: boolean;
+    };
+    /** [custom] Touch stick options: two or three fingers drive held-input motion as a gamepad stick would */
+    touch_stick?: {
+        /** Enable for two- and three-finger drags to act as a stick */
+        enabled: boolean;
+        /** Offset, in CSS pixels, under which the stick reads as centered */
+        dead_zone_in_pixels?: number;
+        /** Offset, in CSS pixels, from which the stick moves at full speed */
+        full_deflection_in_pixels?: number;
     };
     /** [custom] Lock pointer options */
     lock_pointer?: {

@@ -1,13 +1,15 @@
 //------------------------------------------------------------------------------
 import { Components, Quat, Vec2, Vec3 } from "@3dverse/livelink.core";
-import CameraControls, { Clock, ACTION, KeyboardFlyControls, MOUSE_BUTTON } from "@3dverse/livelink-camera-controls";
-import type { MouseButtons } from "@3dverse/livelink-camera-controls";
+import CameraControls, { Clock, ACTION, MotionInput, MOUSE_BUTTON } from "@3dverse/livelink-camera-controls";
+import type { MouseButtons, Touches } from "@3dverse/livelink-camera-controls";
 
 //------------------------------------------------------------------------------
 import type { Entity } from "../../scene/Entity";
 import type { Viewport } from "./Viewport";
 import { CameraControllerInitOptions, CameraControllerPreset, LockMousePointerAim } from "./CameraControllerPreset";
 import * as CameraControllerPresets from "./CameraControllerPresets";
+import { centroidOf, touchBindingIncludes, touchStickDeflection } from "../../inputs/touchGestures";
+import { RotationSuspension } from "./RotationSuspension";
 import { Matrix4, Quaternion, Vector3 } from "threejs-math";
 
 /**
@@ -47,6 +49,33 @@ const MAX_DOUBLE_TAP_DISTANCE_IN_PIXELS = 40;
  */
 const TRAVEL_SETTLE_TIME_CONSTANTS = 5;
 
+//------------------------------------------------------------------------------
+/**
+ * Longest step the controller integrates, in seconds. A backgrounded tab or a stalled main thread resumes
+ * with an arbitrarily long gap, which a held input would otherwise turn into a leap across the scene.
+ */
+const MAX_UPDATE_DELTA = 0.1;
+
+//------------------------------------------------------------------------------
+/** How still the cursor must be, in milliseconds, before the point under it is worth a round trip. */
+const ORBIT_PREFETCH_REST_IN_MS = 50;
+
+//------------------------------------------------------------------------------
+/** How far the pointer may have moved since, in viewport fractions, for a prefetched point to still stand. */
+const ORBIT_PREFETCH_TOLERANCE = 0.02;
+
+//------------------------------------------------------------------------------
+/**
+ * How long a prefetched point stays usable. The camera epoch retires it the moment the camera moves, but
+ * nothing reports geometry moving under a still cursor, so it ages out too: longer spares more presses a
+ * round trip, shorter pivots less often about where a moving object used to be.
+ */
+const ORBIT_PREFETCH_MAX_AGE_IN_MS = 1000;
+
+//------------------------------------------------------------------------------
+/** Longest a drag waits for its orbit point before giving up and rotating about the one it already has. */
+const ORBIT_PICK_TIMEOUT_IN_MS = 200;
+
 /**
  * A camera controller based on the `camera-controls` library.
  *
@@ -80,7 +109,13 @@ export class CameraController extends CameraControls {
     /**
      *
      */
-    #update_interval: ReturnType<typeof setInterval> | null = null;
+    #update_frame: number | null = null;
+
+    /**
+     * Seconds the controller has actually stepped. A hidden tab runs no frames and so stops accruing it,
+     * which is why a travel's settle deadline is measured in it rather than in wall clock.
+     */
+    #stepped_time_in_s = 0;
 
     /**
      * Invert the movement direction of the dolly action on middle button only
@@ -106,15 +141,39 @@ export class CameraController extends CameraControls {
      */
     #orbit_on_cursor: {
         orbit_point: Vec3;
-        rotate_speed?: {
-            azimuth: number;
-            polar: number;
-        };
         wheel_timer: number;
+        prefetch: {
+            screen_position: Vec2 | null;
+            world_position: Vec3 | null;
+            pending: boolean;
+            rest_timer: ReturnType<typeof setTimeout> | undefined;
+            time: number;
+            camera_epoch: number;
+        };
     } = {
         orbit_point: [0, 0, 0],
         wheel_timer: 0,
+        prefetch: {
+            screen_position: null,
+            world_position: null,
+            pending: false,
+            rest_timer: undefined,
+            time: 0,
+            camera_epoch: -1,
+        },
     };
+
+    /**
+     * Bumped on every camera move, so a prefetched point can tell whether the pose it was picked from still
+     * holds. A world point under a cursor that has not moved is only still under it while the camera has not
+     * either, and the wheel and held inputs both move it without a pointermove.
+     */
+    #camera_epoch = 0;
+
+    /**
+     *
+     */
+    #rotation_suspension = new RotationSuspension(this);
 
     /**
      * Lock pointer options
@@ -199,6 +258,43 @@ export class CameraController extends CameraControls {
     };
 
     /**
+     * Touch stick options: two or three fingers drive held-input motion as a gamepad stick would. Disabled, or
+     * without held inputs, those gestures do what `touches` binds them to.
+     * @default - { enabled: false, dead_zone_in_pixels: 10, full_deflection_in_pixels: 100 }
+     */
+    touch_stick: {
+        /** Enable for two- and three-finger drags to act as a stick */
+        enabled: boolean;
+        /** Offset, in CSS pixels, under which the stick reads as centered */
+        dead_zone_in_pixels: number;
+        /** Offset, in CSS pixels, from which the stick moves at full speed */
+        full_deflection_in_pixels: number;
+    } = {
+        enabled: false,
+        dead_zone_in_pixels: 10,
+        full_deflection_in_pixels: 100,
+    };
+
+    /**
+     *
+     */
+    #touch_stick: {
+        /** Touches that went down on the viewport, by pointer id. */
+        pointers: Map<number, Vec2>;
+        /** Centroid of the touches when their count last changed: the stick's centre. */
+        origin: Vec2 | null;
+        /** Whether the stick wrote the motion axes, which then have to be zeroed. */
+        active: boolean;
+        /** The `touches` bindings the stick overrides, or `null` when it does not. */
+        saved_bindings: Pick<Touches, "two" | "three"> | null;
+    } = {
+        pointers: new Map(),
+        origin: null,
+        active: false,
+        saved_bindings: null,
+    };
+
+    /**
      *
      */
     #travel: {
@@ -217,12 +313,28 @@ export class CameraController extends CameraControls {
     /**
      *
      */
-    keyboard_fly_controls: KeyboardFlyControls | null = null;
+    public readonly preset: CameraControllerPreset;
 
     /**
-     *
+     * Speed of the camera in km/h: the one value every translation is expressed in, independent of the target
+     * distance and of the field of view, so the presets stay in step. A held input — a key, a gamepad stick or
+     * {@link CameraController.touch_stick} — travels at it; a drag of one viewport height covers one second of
+     * it, or `touchTruckSpeedFactor` seconds for a finger.
      */
-    public readonly preset: CameraControllerPreset;
+    get speed_kmh(): number {
+        return Math.abs(this.truckSpeed) * 3.6;
+    }
+
+    set speed_kmh(speed_kmh: number) {
+        const metres_per_second = speed_kmh / 3.6;
+        // The sign of `truckSpeed` is the preset's drag inversion, not part of the speed. A speed of zero
+        // leaves it as `-0`, which carries the inversion that `<` alone cannot see.
+        const inverted = this.truckSpeed < 0 || Object.is(this.truckSpeed, -0);
+        this.truckSpeed = inverted ? -metres_per_second : metres_per_second;
+        if (this.motionInput) {
+            this.motionInput.speed = metres_per_second;
+        }
+    }
 
     /**
      *
@@ -257,6 +369,7 @@ export class CameraController extends CameraControls {
         this.#deepMerge(this, preset);
 
         this.#initController();
+        this.#syncTouchStickBindings();
 
         if (activate) {
             this.activate();
@@ -281,20 +394,36 @@ export class CameraController extends CameraControls {
         this.removeEventListener("update", this.#onCameraUpdate);
         this.deactivate();
         this.dispose();
-        this.keyboard_fly_controls?.dispose();
+        this.motionInput?.dispose();
+    }
+
+    /**
+     * Advances the camera by the time since the previous step, which every caller must go through: the cap is
+     * the only thing standing between a gap with no frames and a leap across the scene.
+     */
+    #step(): void {
+        const delta = Math.min(this.#clock.getDelta(), MAX_UPDATE_DELTA);
+        this.#stepped_time_in_s += delta;
+        this.update(delta);
     }
 
     /**
      *
      */
     activate(): void {
-        if (this.#update_interval) {
+        if (this.#update_frame !== null) {
             return;
         }
 
-        this.#update_interval = setInterval(() => {
-            this.update(this.#clock.getDelta());
-        }, 1000 / 60);
+        // A frame callback, not a timer: a timer's period is clamped to a whole millisecond and never phase
+        // locked to the frames that consume the pose, so at a constant speed the camera advances by zero on
+        // one frame and by double on the next.
+        const step = (): void => {
+            this.#update_frame = requestAnimationFrame(step);
+            this.#step();
+        };
+        this.#clock.getDelta();
+        this.#update_frame = requestAnimationFrame(step);
 
         this._domElement?.addEventListener("pointerdown", this.#onPointerDown);
         this._domElement?.addEventListener("pointerup", this.#onPointerStateChange);
@@ -310,7 +439,7 @@ export class CameraController extends CameraControls {
         this._domElement?.addEventListener("dblclick", this.#onDoubleClick);
         this._domElement?.addEventListener("touchend", this.#onTouchEnd);
 
-        this.keyboard_fly_controls?.enable();
+        this.motionInput?.enable();
     }
 
     /**
@@ -329,23 +458,26 @@ export class CameraController extends CameraControls {
         this._domElement?.removeEventListener("dblclick", this.#onDoubleClick);
         this._domElement?.removeEventListener("touchend", this.#onTouchEnd);
 
-        this.keyboard_fly_controls?.disable();
+        this.motionInput?.disable();
         this.#syncMouseButtons(0);
+        this.#touch_stick.pointers.clear();
+        this.#touch_stick.origin = null;
+        this.#releaseTouchStick();
+        clearTimeout(this.#orbit_on_cursor.prefetch.rest_timer);
 
-        if (!this.#update_interval) {
+        if (this.#update_frame === null) {
             return;
         }
 
-        clearInterval(this.#update_interval);
-        this.#update_interval = null;
+        cancelAnimationFrame(this.#update_frame);
+        this.#update_frame = null;
     }
 
     /**
      * Sets the target at the given distance in front of the camera, keeping the camera in place. A short distance
      * achieves an FPS-like look, a long one an orbital look.
      *
-     * @param distance - Distance between the camera and the new target. Beware truck speed is relative to target
-     * distance.
+     * @param distance - Distance between the camera and the new target.
      * @param enable_transition - Interpolate to the new target instead of setting it immediately.
      *
      * @returns A promise resolving once the camera has come to rest.
@@ -364,8 +496,7 @@ export class CameraController extends CameraControls {
      * ignored for the duration of the travel.
      *
      * The focal offset is reset and the zoom restored to its initial value. A controller created with
-     * {@link CameraControllerInitOptions.forward_target_distance} gets it re-applied once arrived, as truck and dolly
-     * speeds are relative to the target distance.
+     * {@link CameraControllerInitOptions.forward_target_distance} gets it re-applied once arrived.
      *
      * @param options
      * @param options.position - Destination position of the camera, in world space.
@@ -410,9 +541,22 @@ export class CameraController extends CameraControls {
             if (forward_target_distance !== undefined) {
                 await this.setForwardTarget(forward_target_distance);
             }
+
+            this.#seedFallbackOrbitPoint();
         } finally {
             this.#endTravel();
         }
+    }
+
+    /**
+     * Points the void-pick fallback at the target the camera holds now.
+     *
+     * `orbit_on_cursor.cancel_target_offset` re-applies this point when a press picks nothing, which re-offsets
+     * the camera about a point it no longer sits in front of unless it is kept current. It must not fall back to
+     * the world origin.
+     */
+    #seedFallbackOrbitPoint(): void {
+        this.#orbit_on_cursor.orbit_point = this.getTarget(new Vector3()).toArray() as Vec3;
     }
 
     /**
@@ -473,7 +617,7 @@ export class CameraController extends CameraControls {
 
         // `enabled` only discards user input, all the methods keep working.
         this.enabled = false;
-        this.keyboard_fly_controls?.disable();
+        this.motionInput?.disable();
     }
 
     /**
@@ -486,7 +630,7 @@ export class CameraController extends CameraControls {
 
         this.enabled = this.#travel.enabled;
         if (this.#travel.enabled) {
-            this.keyboard_fly_controls?.enable();
+            this.motionInput?.enable();
         }
     }
 
@@ -499,12 +643,24 @@ export class CameraController extends CameraControls {
         // when the camera was already moving as the transition started. Time bounds it reliably
         // instead, as the residual of `smoothDamp` depends on elapsed time over `smoothTime` alone
         // and not on the distance — unless `maxSpeed` is lowered from its default, which this ignores.
+        // The deadline counts stepped time rather than wall clock: a backgrounded tab runs no frames, so a
+        // plain timer would end a travel the camera never made and leave the pose it was given behind.
+        const settle_time_in_s = this.smoothTime * TRAVEL_SETTLE_TIME_CONSTANTS;
+        const stepped_time_at_start = this.#stepped_time_in_s;
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
             await Promise.race([
                 transition,
                 new Promise<void>(resolve => {
-                    timer = setTimeout(resolve, this.smoothTime * TRAVEL_SETTLE_TIME_CONSTANTS * 1000);
+                    const settle = (): void => {
+                        const remaining = settle_time_in_s - (this.#stepped_time_in_s - stepped_time_at_start);
+                        if (remaining <= 0) {
+                            resolve();
+                            return;
+                        }
+                        timer = setTimeout(settle, remaining * 1000);
+                    };
+                    timer = setTimeout(settle, settle_time_in_s * 1000);
                 }),
             ]);
         } finally {
@@ -562,16 +718,12 @@ export class CameraController extends CameraControls {
             this.setForwardTarget(Math.max(this.distance, this.minDistance));
         }
 
-        // Fallback orbit point used when the pointer picks the void, it must not default to the world origin.
-        this.#orbit_on_cursor.orbit_point = this.getTarget(new Vector3()).toArray() as Vec3;
+        this.#seedFallbackOrbitPoint();
 
-        const { keyboard_fly_controls } = this.init_options;
-        if (keyboard_fly_controls?.enabled) {
-            const { speed_multiplier } = keyboard_fly_controls;
-            this.keyboard_fly_controls = new KeyboardFlyControls(this, this.#clock);
-            if (speed_multiplier !== undefined) {
-                this.keyboard_fly_controls.speedMultiplier = speed_multiplier;
-            }
+        const { motion_input } = this.init_options;
+        if (motion_input) {
+            this.motionInput = new MotionInput(this, motion_input);
+            this.motionInput.speed = Math.abs(this.truckSpeed);
         }
 
         this.saveState();
@@ -582,6 +734,7 @@ export class CameraController extends CameraControls {
      * The `local_transform`: the controller's state is in the camera entity's parent's space.
      */
     #onCameraUpdate = (): void => {
+        this.#camera_epoch++;
         this.position.toArray(this.#camera_entity.local_transform.position);
         this.orientation.toArray(this.#camera_entity.local_transform.orientation);
     };
@@ -882,17 +1035,11 @@ export class CameraController extends CameraControls {
     }): boolean {
         // PointerEvent triggered by touch
         if (touch_actions && touch_actions.length > 0 && event.pointerType === "touch") {
-            const mask = touch_actions.reduce((mask, action) => mask | action, 0);
-            switch (this._activePointers.length) {
-                case 1:
-                    return (this.touches.one | mask) > 0;
-                case 2:
-                    return (this.touches.two | mask) > 0;
-                case 3:
-                    return (this.touches.three | mask) > 0;
-                default:
-                    return false;
-            }
+            return touchBindingIncludes({
+                touches: this.touches,
+                pointer_count: this._activePointers.length,
+                actions: touch_actions,
+            });
         }
 
         // PointerEvent triggered by mouse
@@ -935,9 +1082,14 @@ export class CameraController extends CameraControls {
         // Must come first for the check below to see the resolved bindings.
         this.#syncMouseButtons(event.buttons);
 
+        if (event.pointerType === "touch") {
+            this.#syncTouchStickBindings();
+            this.#trackTouch(event);
+        }
+
         if (this.orbit_on_cursor.enabled && this.#isPointerRotateAction(event)) {
             // orbit on cursor changes orbit when rotate action is used (except if bound to wheel)
-            this.#safePickAndSetOrbitPoint(event);
+            this.#setOrbitPointUnderPointer(event);
         }
     };
 
@@ -946,14 +1098,102 @@ export class CameraController extends CameraControls {
      */
     #onPointerStateChange = (event: PointerEvent): void => {
         this.#syncMouseButtons(event.buttons);
+
+        if (event.pointerType === "touch") {
+            this.#trackTouch(event);
+        }
+
+        if (this.orbit_on_cursor.enabled && event.pointerType === "mouse" && event.buttons === 0) {
+            this.#prefetchOrbitPoint(event);
+        }
     };
+
+    /**
+     * Takes the two- and three-finger bindings off `touches` while the stick drives those gestures, and puts
+     * them back once it no longer does. Called on every touch down, so that `touch_stick.enabled` can change at
+     * any time.
+     */
+    #syncTouchStickBindings(): void {
+        const is_stick_on = this.touch_stick.enabled && this.motionInput !== null;
+        const { saved_bindings } = this.#touch_stick;
+
+        if (is_stick_on && !saved_bindings) {
+            this.#touch_stick.saved_bindings = { two: this.touches.two, three: this.touches.three };
+            this.touches.two = ACTION.NONE;
+            this.touches.three = ACTION.NONE;
+        } else if (!is_stick_on && saved_bindings) {
+            this.#touch_stick.saved_bindings = null;
+            this.touches.two = saved_bindings.two;
+            this.touches.three = saved_bindings.three;
+        }
+    }
 
     /**
      *
      */
-    #blockPointerMoveEvent = (event: PointerEvent): void => {
-        event.stopPropagation();
-    };
+    #trackTouch(event: PointerEvent): void {
+        const { pointers } = this.#touch_stick;
+        const previous_count = pointers.size;
+
+        if (event.type === "pointerdown") {
+            pointers.set(event.pointerId, [event.clientX, event.clientY]);
+        } else if (event.type === "pointermove") {
+            // The move listener is on the document: it also hears touches that went down elsewhere.
+            if (!pointers.has(event.pointerId)) {
+                return;
+            }
+            pointers.set(event.pointerId, [event.clientX, event.clientY]);
+        } else {
+            pointers.delete(event.pointerId);
+        }
+
+        // Adding or lifting a finger moves the centroid; re-centring there keeps that from reading as a push.
+        if (pointers.size !== previous_count) {
+            this.#touch_stick.origin = centroidOf(pointers.values());
+        }
+
+        this.#updateTouchStick();
+    }
+
+    /**
+     *
+     */
+    #updateTouchStick(): void {
+        const axes = this.motionInput?.axes;
+        const { pointers, origin } = this.#touch_stick;
+        const finger_count = pointers.size;
+
+        if (!axes || !origin || !this.touch_stick.enabled || (finger_count !== 2 && finger_count !== 3)) {
+            this.#releaseTouchStick();
+            return;
+        }
+
+        const [x, y] = centroidOf(pointers.values())!;
+        const { right, up } = touchStickDeflection({
+            offset: [x - origin[0], y - origin[1]],
+            dead_zone: this.touch_stick.dead_zone_in_pixels,
+            full_deflection: this.touch_stick.full_deflection_in_pixels,
+        });
+
+        axes.right = right;
+        axes.forward = finger_count === 2 ? up : 0;
+        axes.up = finger_count === 3 ? up : 0;
+        this.#touch_stick.active = true;
+    }
+
+    /**
+     * Zeroes the motion axes once the stick's fingers lift. An application driving {@link MotionInput.axes}
+     * itself is overwritten for the duration of the gesture and left at zero after it, so it has to write
+     * them again.
+     */
+    #releaseTouchStick(): void {
+        if (!this.#touch_stick.active || !this.motionInput) {
+            return;
+        }
+
+        this.#touch_stick.active = false;
+        Object.assign(this.motionInput.axes, { forward: 0, right: 0, up: 0 });
+    }
 
     /**
      *
@@ -1022,20 +1262,51 @@ export class CameraController extends CameraControls {
     }
 
     /**
+     * Puts the orbit point under the pointer that has just gone down.
      *
+     * A hovering mouse has had the point under it picked already, so the pivot is in place before the drag
+     * turns a pixel. Without one — a touch, or a press made mid-sweep — the pick is a round trip to the
+     * renderer and rotation waits for it: turning about the old pivot and re-pivoting part way through
+     * either jumps the camera by what the ease still owed or swings it about the new point, and both read
+     * worse than a few frames of stillness.
      */
-    async #pickAndSetOrbitPoint(event: MouseEvent): Promise<void> {
-        if (!this._domElement) {
+    #setOrbitPointUnderPointer(event: PointerEvent): void {
+        if (this.#travel.count > 0) {
             return;
         }
 
         const screen_position = this.#viewport.getScreenPositionFromEvent({ event });
+        const prefetched = this.#prefetchedOrbitPointAt(screen_position);
 
-        const result = await this.#viewport.castScreenSpaceRay({
-            screen_position,
-            mode: "None",
-        });
-        const world_position = result?.world_position;
+        if (prefetched) {
+            this.#setOrbitPointAt(prefetched.world_position);
+            return;
+        }
+
+        void this.#pickAndSetOrbitPoint(screen_position);
+    }
+
+    /**
+     *
+     */
+    async #pickAndSetOrbitPoint(screen_position: Vec2): Promise<void> {
+        this.#rotation_suspension.suspend();
+        try {
+            this.#setOrbitPointAt((await this.#castOrbitPoint(screen_position)).world_position);
+        } finally {
+            this.#rotation_suspension.resume();
+        }
+    }
+
+    /**
+     *
+     */
+    #setOrbitPointAt(world_position: Vec3 | null): void {
+        if (this.#travel.count > 0) {
+            // Picked from a pose the travel has already left, and it would outlive the travel's own target.
+            return;
+        }
+
         if (world_position) {
             // In the controller's space, as the fallback `#initController` seeds it with is.
             const orbit_point = this.#toControllerSpace(world_position);
@@ -1047,41 +1318,94 @@ export class CameraController extends CameraControls {
         }
 
         // Prevent camera jump while using dolly by holding mouse button and moving cursor
-        this.update(this.#clock.getDelta());
+        this.#step();
+    }
+
+    /**
+     * Picks the point under a hovering mouse, so that a drag starting there needs no round trip.
+     */
+    #prefetchOrbitPoint(event: PointerEvent): void {
+        const screen_position = this.#viewport.getScreenPositionFromEvent({ event });
+        if (screen_position.some(coordinate => coordinate < 0 || coordinate > 1)) {
+            return;
+        }
+
+        // Cast once the cursor settles, not every interval while it travels: a press lands where the cursor
+        // stopped, so each point swept on the way there would be a round trip answered for nothing.
+        const { prefetch } = this.#orbit_on_cursor;
+        clearTimeout(prefetch.rest_timer);
+        prefetch.rest_timer = setTimeout(() => {
+            void this.#castPrefetchedOrbitPoint(screen_position);
+        }, ORBIT_PREFETCH_REST_IN_MS);
     }
 
     /**
      *
      */
-    async #safePickAndSetOrbitPoint(event: MouseEvent): Promise<void> {
-        if (!this.#orbit_on_cursor.rotate_speed) {
-            // save speed if not already done otherwise zero speed might be saved
-            this.#orbit_on_cursor.rotate_speed = {
-                azimuth: this.azimuthRotateSpeed,
-                polar: this.polarRotateSpeed,
-            };
+    async #castPrefetchedOrbitPoint(screen_position: Vec2): Promise<void> {
+        const { prefetch } = this.#orbit_on_cursor;
+        if (prefetch.pending) {
+            return;
         }
-        // Prevent camera move while orbit point is not picked to avoid camera jump after the picked orbit point is set
-        this.polarRotateSpeed = 0;
-        this.azimuthRotateSpeed = 0;
-        document.removeEventListener("pointermove", this.#blockPointerMoveEvent, true);
-        document.addEventListener("pointermove", this.#blockPointerMoveEvent, {
-            capture: true,
-            once: true,
-        });
 
+        prefetch.pending = true;
+        const camera_epoch = this.#camera_epoch;
+        const { timed_out, world_position } = await this.#castOrbitPoint(screen_position);
+        prefetch.pending = false;
+
+        // A cast that never answered says nothing about the point under the cursor, and one the camera
+        // outran answers about a pose that is gone. Neither may stand in for the press's own pick.
+        if (timed_out || camera_epoch !== this.#camera_epoch) {
+            return;
+        }
+
+        prefetch.screen_position = screen_position;
+        prefetch.world_position = world_position;
+        prefetch.camera_epoch = camera_epoch;
+        prefetch.time = performance.now();
+    }
+
+    /**
+     *
+     */
+    #prefetchedOrbitPointAt(screen_position: Vec2): { world_position: Vec3 | null } | null {
+        const { prefetch } = this.#orbit_on_cursor;
+        if (!prefetch.screen_position || prefetch.camera_epoch !== this.#camera_epoch) {
+            return null;
+        }
+
+        // The epoch only catches a camera that moved: geometry animating under a still cursor leaves the
+        // point where the object was, and nothing dispatches an update to say so.
+        if (performance.now() - prefetch.time > ORBIT_PREFETCH_MAX_AGE_IN_MS) {
+            return null;
+        }
+
+        const moved = Math.hypot(
+            prefetch.screen_position[0] - screen_position[0],
+            prefetch.screen_position[1] - screen_position[1],
+        );
+        return moved <= ORBIT_PREFETCH_TOLERANCE ? prefetch : null;
+    }
+
+    /**
+     *
+     */
+    async #castOrbitPoint(screen_position: Vec2): Promise<{ timed_out: boolean; world_position: Vec3 | null }> {
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-            await this.#pickAndSetOrbitPoint(event);
-        } finally {
-            // Enable camera move once awaited picking is done
-            document.removeEventListener("pointermove", this.#blockPointerMoveEvent, true);
-            if (this.#orbit_on_cursor.rotate_speed) {
-                // multiple promises overlapped and a previous one has already restored speed
-                const { azimuth, polar } = this.#orbit_on_cursor.rotate_speed;
-                this.#orbit_on_cursor.rotate_speed = undefined;
-                this.azimuthRotateSpeed = azimuth;
-                this.polarRotateSpeed = polar;
+            const result = await Promise.race([
+                this.#viewport.castScreenSpaceRay({ screen_position, mode: "None" }),
+                new Promise<"timed-out">(resolve => {
+                    timer = setTimeout(resolve, ORBIT_PICK_TIMEOUT_IN_MS, "timed-out");
+                }),
+            ]).catch(() => "timed-out" as const);
+
+            if (result === "timed-out") {
+                return { timed_out: true, world_position: null };
             }
+            return { timed_out: false, world_position: result?.world_position ?? null };
+        } finally {
+            clearTimeout(timer);
         }
     }
 }

@@ -33,6 +33,29 @@ describe("relativeRectFromDomElements", () => {
         expect(r.height).toBeCloseTo(1);
     });
 
+    it("clamps an element that exceeds its parent by a fraction of a pixel", () => {
+        const parent = mockElement({ left: 1680, top: 10, width: 1181.015625, height: 600.015625 });
+        const right = mockElement({ left: 2270.515625, top: 310.015625, width: 590.515625, height: 300.015625 });
+        const topLeft = mockElement({ left: 1679.984375, top: 9.984375, width: 590.515625, height: 300.015625 });
+
+        const r = relativeRectFromDomElements({ element: right, parent });
+        expect(r.left).toBeCloseTo(0.5);
+        expect(r.top).toBeCloseTo(0.5);
+        expect(r.right).toBeLessThanOrEqual(1);
+        expect(r.bottom).toBeLessThanOrEqual(1);
+
+        const l = relativeRectFromDomElements({ element: topLeft, parent });
+        expect(l.left).toBe(0);
+        expect(l.top).toBe(0);
+    });
+
+    it("throws OutOfBoundsError when element exceeds its parent by a whole pixel", () => {
+        const parent = mockElement({ left: 0, top: 0, width: 800, height: 600 });
+        const element = mockElement({ left: 400, top: 0, width: 401, height: 600 });
+
+        expect(() => relativeRectFromDomElements({ element, parent })).toThrow(OutOfBoundsError);
+    });
+
     it("throws InvalidSizeError when element has zero width", () => {
         const parent = mockElement({ left: 0, top: 0, width: 800, height: 600 });
         const element = mockElement({ left: 0, top: 0, width: 0, height: 600 });

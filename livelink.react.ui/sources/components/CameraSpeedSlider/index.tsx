@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Swiper, SwiperSlide } from "swiper/react";
 import type { Swiper as SwiperType } from "swiper";
 import { RiTriangleFill } from "react-icons/ri";
-import { CameraController, CameraControllerPresets } from "@3dverse/livelink";
+import { CameraController, default_speed_kmh } from "@3dverse/livelink";
 import { useSceneInfo } from "@3dverse/livelink-react";
 
 //------------------------------------------------------------------------------
@@ -29,6 +29,7 @@ export const CameraSpeedSlider = ({
     //--------------------------------------------------------------------------
     const [initialSlide, setInitialSlide] = useState(0);
     const swiperRef = useRef<SwiperType | null>(null);
+    const defaultApplied = useRef(false);
     const { sceneInfo } = useSceneInfo();
     const speeds = useMemo(
         () => (sceneInfo?.aabb ? generateSpeeds(computeDiagonalKm(sceneInfo.aabb)) : DEFAULT_SPEEDS),
@@ -40,20 +41,8 @@ export const CameraSpeedSlider = ({
         const speed = speeds[event.activeIndex];
         onChange?.(speed);
 
-        if (!cameraController) {
-            return;
-        }
-
-        cameraController.truckSpeed = speed * Math.sign(cameraController.truckSpeed);
-        switch (cameraController.preset) {
-            case CameraControllerPresets.fly:
-                cameraController.truckSpeed /= 1e-3;
-                break;
-            case CameraControllerPresets.orbital:
-                cameraController.dollySpeed = speed * Math.sign(cameraController.dollySpeed);
-                break;
-            default:
-                break;
+        if (cameraController) {
+            cameraController.speed_kmh = speed;
         }
     };
 
@@ -62,12 +51,22 @@ export const CameraSpeedSlider = ({
         if (!cameraController) {
             console.warn("CameraController is not provided");
         }
-        const isFlyMode = cameraController?.preset === CameraControllerPresets.fly;
-        const initialSpeed =
-            Math.abs(defaultSpeed ? defaultSpeed : (cameraController?.truckSpeed ?? 3)) * (isFlyMode ? 1e-3 : 1);
+        // `defaultSpeed` is an initial value. Once it has been applied the slider follows the controller, so
+        // the scene-derived speeds replacing the placeholder list keeps the speed the user picked.
+        const initialSpeed = defaultApplied.current
+            ? (cameraController?.speed_kmh ?? default_speed_kmh)
+            : (defaultSpeed ?? cameraController?.speed_kmh ?? default_speed_kmh);
+        defaultApplied.current = true;
+
         const index = speeds.findIndex(v => v >= initialSpeed);
         const newInitialSlide = index === -1 ? speeds.length - 1 : index;
         setInitialSlide(newInitialSlide);
+
+        // The speed is snapped to the nearest step the scene allows, and `slideTo` reports nothing when the
+        // slide does not move, so the controller is told what the slider ends up showing.
+        if (cameraController) {
+            cameraController.speed_kmh = speeds[newInitialSlide];
+        }
     }, [cameraController, speeds]);
 
     //--------------------------------------------------------------------------

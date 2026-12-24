@@ -29,6 +29,12 @@ declare function clearTimeout(id: number | undefined): void;
 declare function setInterval(handler: TimerHandler, timeout?: number): number;
 declare function clearInterval(id: number | undefined): void;
 
+interface Performance {
+    now(): number;
+}
+
+declare const performance: Performance;
+
 //------------------------------------------------------------------------------
 interface EventInit {
     bubbles?: boolean;
