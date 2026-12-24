@@ -11,9 +11,15 @@ const GPU_ROW = { command_buffer: 0, command_buffer_scope: 1, graph: 2, node: 3 
 const GPU_ROW_COUNT = 4;
 
 /**
- * The renderer's CPU scope that only waits for the GPU to finish.
+ * The renderer's CPU scopes that do no work: waiting for the GPU to finish, and sleeping to hold
+ * the frame rate.
  */
-const GPU_WAIT_SCOPE_NAME = "wait for the GPU";
+const IDLE_SCOPE_NAMES = ["wait for the GPU", "pacing"];
+
+/**
+ * The renderer's first CPU scope is the frame.
+ */
+const FRAME_SCOPE_INDEX = 0;
 
 //------------------------------------------------------------------------------
 /**
@@ -101,20 +107,37 @@ function toMs({ layout }: ProfiledFrame, ticks: number): number {
 }
 
 //------------------------------------------------------------------------------
-/**
- * The time the renderer's CPU spent on a frame, in milliseconds: its first scope is the frame.
- */
-export function cpuFrameMs(frame: ProfiledFrame): number {
-    return toMs(frame, frame.sample.cpu_scopes.find(scope => scope.index === 0)?.duration ?? 0);
+function isIdle(layout: FrameProfileLayout, index: number): boolean {
+    return IDLE_SCOPE_NAMES.includes(layout.cpu_scopes[index].name);
 }
 
 //------------------------------------------------------------------------------
 /**
- * The part of a frame's CPU time the renderer spent idle, waiting for the GPU, in milliseconds.
+ * The time the renderer's CPU spent on a frame, in milliseconds: its first scope is the frame.
+ */
+export function cpuFrameMs(frame: ProfiledFrame): number {
+    return toMs(frame, frame.sample.cpu_scopes.find(scope => scope.index === FRAME_SCOPE_INDEX)?.duration ?? 0);
+}
+
+//------------------------------------------------------------------------------
+/**
+ * The part of a frame's CPU time the renderer spent idle, in milliseconds.
  */
 export function cpuIdleMs(frame: ProfiledFrame): number {
+    const { cpu_scopes } = frame.layout;
+    const isCounted = (index: number): boolean => {
+        // In the frame, and not in an idle scope already counted.
+        let is_in_frame = false;
+        for (let parent = cpu_scopes[index].parent; parent !== null; parent = cpu_scopes[parent].parent) {
+            if (isIdle(frame.layout, parent)) {
+                return false;
+            }
+            is_in_frame ||= parent === FRAME_SCOPE_INDEX;
+        }
+        return is_in_frame;
+    };
     const ticks = frame.sample.cpu_scopes
-        .filter(({ index }) => frame.layout.cpu_scopes[index].name === GPU_WAIT_SCOPE_NAME)
+        .filter(({ index }) => isIdle(frame.layout, index) && isCounted(index))
         .reduce((sum, { duration }) => sum + duration, 0);
     return toMs(frame, ticks);
 }
@@ -280,7 +303,8 @@ export function costliestNodes({ frames, count }: { frames: Array<ProfiledFrame>
 //------------------------------------------------------------------------------
 /**
  * The costliest CPU scopes over frames, by the median of their own time: the scopes running in a
- * scope are counted apart, or the frame and what holds most of it would always come first.
+ * scope are counted apart, or the frame and what holds most of it would always come first. The
+ * scopes doing no work are left out.
  */
 export function costliestCpuScopes({
     frames,
@@ -304,6 +328,9 @@ export function costliestCpuScopes({
         }
 
         for (const { index, duration, run_count } of frame.sample.cpu_scopes) {
+            if (isIdle(frame.layout, index)) {
+                continue;
+            }
             const { name, parent } = cpu_scopes[index];
             const parent_name = parent === null ? "" : cpu_scopes[parent].name;
             const key = `${parent_name}/${name}`;
