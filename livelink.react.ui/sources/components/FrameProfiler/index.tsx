@@ -104,7 +104,7 @@ function formatMs(ms: number): string {
 
 //------------------------------------------------------------------------------
 // The same name always gets the same colour, CPU and GPU apart.
-function colorOf({ track, name }: Span): string {
+function colorOf({ track, name }: Pick<Span, "track" | "name">): string {
     let hash = 0;
     for (let i = 0; i < name.length; i++) {
         hash = (hash * HASH_MULTIPLIER + name.charCodeAt(i)) >>> 0;
@@ -755,31 +755,33 @@ export const FrameProfiler = ({
 
                 {summary && (
                     <div className={styles.tables}>
-                        <table className={styles.table}>
+                        <table className={`${styles.table} ${styles.gpuTable}`}>
                             <thead>
                                 <tr>
-                                    <th>Costliest GPU nodes</th>
-                                    <th>Graph</th>
+                                    <th>GPU nodes</th>
+                                    <th className={styles.context}>Graph</th>
                                     <th className={styles.number}>Time</th>
-                                    <th className={styles.number}>Draw calls</th>
+                                    <th className={styles.number}>Draws</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {summary.nodes.map(({ key, graph, node, median_ms, draw_call_count }) => (
-                                    <tr key={key}>
-                                        <td>{node}</td>
-                                        <td className={styles.note}>{graph}</td>
+                                    <tr key={key} style={shareOf(median_ms, summary.nodes[0].median_ms)}>
+                                        <NameCell track="gpu" name={node} />
+                                        <td className={styles.context} title={graph}>
+                                            {graph}
+                                        </td>
                                         <td className={styles.number}>{formatMs(median_ms)}</td>
                                         <td className={styles.number}>{draw_call_count}</td>
                                     </tr>
                                 ))}
                             </tbody>
                         </table>
-                        <table className={styles.table}>
+                        <table className={`${styles.table} ${styles.cpuTable}`}>
                             <thead>
                                 <tr>
-                                    <th>Costliest CPU scopes</th>
-                                    <th>In</th>
+                                    <th>CPU scopes</th>
+                                    <th className={styles.context}>In</th>
                                     <th className={styles.number}>Self</th>
                                     <th className={styles.number}>Total</th>
                                     <th className={styles.number}>Runs</th>
@@ -788,9 +790,14 @@ export const FrameProfiler = ({
                             <tbody>
                                 {summary.cpu_scopes.map(
                                     ({ key, scope, parent, self_median_ms, total_median_ms, run_count }) => (
-                                        <tr key={key}>
-                                            <td>{scope}</td>
-                                            <td className={styles.note}>{parent}</td>
+                                        <tr
+                                            key={key}
+                                            style={shareOf(self_median_ms, summary.cpu_scopes[0].self_median_ms)}
+                                        >
+                                            <NameCell track="cpu" name={scope} />
+                                            <td className={styles.context} title={parent}>
+                                                {parent}
+                                            </td>
                                             <td className={styles.number}>{formatMs(self_median_ms)}</td>
                                             <td className={styles.number}>{formatMs(total_median_ms)}</td>
                                             <td className={styles.number}>{run_count}</td>
@@ -813,6 +820,23 @@ export const FrameProfiler = ({
         </div>
     );
 };
+
+//------------------------------------------------------------------------------
+// What a row takes of the costliest one, for the bar drawn behind it.
+function shareOf(ms: number, top_ms: number): React.CSSProperties {
+    return { "--share": top_ms > 0 ? ms / top_ms : 0 } as React.CSSProperties;
+}
+
+//------------------------------------------------------------------------------
+// A name with the colour it has in the flame chart.
+function NameCell({ track, name }: Pick<Span, "track" | "name">) {
+    return (
+        <td className={styles.name} title={name}>
+            <span className={styles.swatch} style={{ backgroundColor: colorOf({ track, name }) }} />
+            {name}
+        </td>
+    );
+}
 
 //------------------------------------------------------------------------------
 function Figure({ label, value, className }: { label: string; value: string; className: string }) {
