@@ -1,5 +1,26 @@
 # @3dverse/livelink-react-ui
 
+## 0.3.33
+
+### Patch Changes
+
+- fix(livelink.react.ui): set the camera speed slider's value in km/h
+- fix(livelink.js): keep default_speed_kmh out of the presets namespace
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @3dverse/livelink@0.10.1
+
 ## 0.3.32
 
 ### Patch Changes
