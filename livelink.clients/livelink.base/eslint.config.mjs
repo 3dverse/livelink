@@ -33,6 +33,7 @@ export default [
     {
         rules: {
             "@typescript-eslint/explicit-function-return-type": "error",
+            "no-console": "error",
             "@typescript-eslint/no-unused-vars": [
                 "warn", // or "error"
                 {

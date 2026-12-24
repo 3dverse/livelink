@@ -36,7 +36,8 @@
     },
     "dependencies": {
         "@3dverse/livelink.core": "^1.1.24",
-        "lodash": "^4.18.1"
+        "lodash": "^4.18.1",
+        "loglevel": "^1.9.2"
     },
     "peerDependencies": {
         "@azure/event-hubs": "^5.12.2",

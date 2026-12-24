@@ -5,6 +5,7 @@ import type { Events, SceneSettingsManifest, SceneSettingsRecord } from "@3dvers
 import type { SceneBase } from "./Scene";
 import { PromiseWithResolver } from "./PromiseWithResolver";
 import { SceneSettingsUpdatedEvent } from "./SceneEvents";
+import { logger } from "../logger";
 
 /**
  * @internal
@@ -77,7 +78,7 @@ export class SceneSettings {
             return;
         }
 
-        console.debug("⚡ Scene settings updated:", updated_settings);
+        logger.debug("Scene settings updated:", updated_settings);
 
         for (const [settingSectionName, settingSection] of Object.entries(updated_settings)) {
             for (const [key, value] of Object.entries(settingSection)) {
@@ -101,7 +102,7 @@ export class SceneSettings {
             const settingProxy = {} as typeof settingSection;
 
             const onSettingAttributeChanged = (attributeName: keyof SceneSettingsRecord, value: unknown): void => {
-                console.debug(`⚙️ Scene setting changed: ${settingSectionName}.${String(attributeName)} =`, value);
+                logger.debug(`Scene setting changed: ${settingSectionName}.${String(attributeName)} =`, value);
                 const updated_settings = { [settingSectionName]: { [attributeName]: value } } as SceneSettingsManifest;
 
                 this.#addToDirtySettingsToUpdate(updated_settings);

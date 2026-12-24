@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LivelinkCore, UUID } from "@3dverse/livelink.core";
 import { LivelinkBase, type LivelinkProgressCallback } from "../sources/LivelinkBase";
+import { logger } from "../sources/logger";
 import type { Entity } from "../sources/scene/Entity";
 import type { SceneBase } from "../sources/scene/Scene";
 import type { Session, SessionSelector } from "../sources/session/Session";
@@ -132,5 +133,16 @@ describe("LivelinkBase.join_or_start", () => {
 
         expect(joins.asked.map(({ session }) => session)).toEqual(["first", "second", "created"]);
         expect(livelink).toEqual({ joined: "created" });
+    });
+
+    it("logs the session found by its id only: the session holds the token", async () => {
+        api.listed = [info("lasting")];
+        const debug = vi.spyOn(logger, "debug").mockImplementation(() => {});
+
+        await TestLivelink.join_or_start({ scene_id: SCENE_ID, token: "token" });
+
+        expect(debug).toHaveBeenCalledWith(expect.stringContaining("lasting"));
+        expect(debug.mock.calls.flat().every(argument => typeof argument === "string")).toBe(true);
+        debug.mockRestore();
     });
 });

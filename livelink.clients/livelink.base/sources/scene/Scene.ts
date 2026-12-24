@@ -26,6 +26,7 @@ import { TypedEventTarget } from "../TypedEventTarget";
 import type { Client } from "../session/Client";
 import { PromiseWithResolver } from "./PromiseWithResolver";
 import { SceneSettings } from "./SceneSettings";
+import { logger } from "../logger";
 
 /**
  * Options for creating a new entity.
@@ -626,7 +627,7 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
      */
     async _setEntityVisibility({ entity_rtid, is_visible }: { entity_rtid: RTID; is_visible: boolean }): Promise<void> {
         await this.#core.setEntityVisibility({ entity_rtid, is_visible }).catch((error: unknown) => {
-            console.warn("Could not show or hide the entity", error);
+            logger.warn("Could not show or hide the entity", error);
         });
     }
 
@@ -691,7 +692,7 @@ export abstract class SceneBase<EntityType extends Entity = Entity>
         const entities = this._entity_registry.find({ entity_euid });
 
         if (entities.length === 0) {
-            console.log("Received an update for an undiscovered entity", entity_euid);
+            logger.debug("Received an update for an undiscovered entity", entity_euid);
             if (updated_components.lineage && this.#isParentRead(updated_components.lineage)) {
                 this.findEntity({ entity_uuid: entity_euid }).catch(warnOfUnreadMove);
             }
@@ -1047,7 +1048,7 @@ function parentNamedBy({ parentUUID = NIL_UUID, value: linkage = [] }: Partial<C
 }
 
 function warnOfUnreadMove(error: unknown): void {
-    console.warn("Could not read an entity another client moved, or its new parent", error);
+    logger.warn("Could not read an entity another client moved, or its new parent", error);
 }
 
 /**

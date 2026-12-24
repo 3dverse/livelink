@@ -17,7 +17,8 @@
   },
   "dependencies": {
     "@3dverse/livelink.core": "^1.1.24",
-    "gl-matrix": "^3.4.4"
+    "gl-matrix": "^3.4.4",
+    "loglevel": "^1.9.2"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

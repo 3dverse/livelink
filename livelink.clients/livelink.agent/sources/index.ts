@@ -2,6 +2,7 @@ export type * from "@3dverse/livelink.core";
 
 // Shared headless base modules re-exported as-is (the agent SDK overrides none of them).
 export * from "@livelink.base/EditionEvent";
+export * from "@livelink.base/logger";
 export * from "@livelink.base/LivelinkInstance";
 export * from "@livelink.base/LivelinkBase";
 export * from "@livelink.base/TypedEventTarget";

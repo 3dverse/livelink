@@ -22,6 +22,7 @@ import type { EncodedFrameConsumer } from "./EncodedFrameConsumer";
 import type { FrameMetaData } from "./FrameMetaData";
 import type { FrameViewport } from "./FrameViewport";
 import { isImageCodec } from "./ImageCodec";
+import { logger } from "../../logger";
 
 /**
  * @internal
@@ -182,7 +183,7 @@ export class RemoteStream {
             supported_devices,
         };
 
-        console.debug("Initial frame size", this.#remote_frame_dimensions);
+        logger.debug("Initial frame size", this.#remote_frame_dimensions);
         const res = await this.#core.configureClient({ client_config });
 
         this.#codec = res.codec;
@@ -291,7 +292,7 @@ export class RemoteStream {
         if (dimensions[0] !== this.#remote_frame_dimensions[0] || dimensions[1] !== this.#remote_frame_dimensions[1]) {
             this.#remote_frame_dimensions = dimensions;
             this.#resize({ size: dimensions }).catch((error: unknown) => {
-                console.debug("Remote resize not answered", error);
+                logger.debug("Remote resize not answered", error);
             });
         }
 
@@ -304,7 +305,7 @@ export class RemoteStream {
             height: rect.height / height,
             render_target_index,
         }));
-        console.debug("Viewports reconfigured", viewport_configs);
+        logger.debug("Viewports reconfigured", viewport_configs);
         this.#core.setViewports({ viewport_configs });
     }
 
@@ -313,13 +314,13 @@ export class RemoteStream {
      * when the session ends before the renderer answers.
      */
     async #resize({ size }: { size: Vec2i }): Promise<void> {
-        console.debug("🙏 Requesting remote resize", size);
+        logger.debug("Requesting remote resize", size);
         const { size: remote_size } = await this.#core.resize({ size });
 
         if (remote_size[0] === size[0] && remote_size[1] === size[1]) {
-            console.debug("✅ Remote resize acknowledged", remote_size);
+            logger.debug("Remote resize acknowledged", remote_size);
         } else {
-            console.debug("⚠️ Remote unchanged", remote_size);
+            logger.debug("Remote unchanged", remote_size);
         }
 
         this.#encoded_frame_consumer?.resize({ frame_dimensions: remote_size });

@@ -5,6 +5,7 @@ import { LivelinkBase } from "../sources/LivelinkBase";
 import type { Entity } from "../sources/scene/Entity";
 import { Scene } from "../sources/scene/Scene";
 import { Session } from "../sources/session/Session";
+import { logger } from "../sources/logger";
 
 //------------------------------------------------------------------------------
 const SESSION_ENDED = "Disconnected from the session: forcibly_closed";
@@ -78,7 +79,7 @@ describe("once the session ended", () => {
 
     beforeEach(() => {
         vi.useFakeTimers();
-        vi.spyOn(console, "warn").mockImplementation(() => {});
+        vi.spyOn(logger, "warn").mockImplementation(() => {});
         const session = Session.createFromInfo({
             session_info: { session_id: "s1" as UUID, scene_id: "scene" as UUID, is_transient_session: false },
             token: "token",
@@ -107,7 +108,7 @@ describe("once the session ended", () => {
         await livelink._sendChanges();
 
         expect(EndedCore.instance.calls).toEqual(["updateEntities", "broadcastEntities"]);
-        expect(console.warn).toHaveBeenCalledWith(expect.any(String), new Error(SESSION_ENDED));
+        expect(logger.warn).toHaveBeenCalledWith(expect.any(String), new Error(SESSION_ENDED));
     });
 
     // Bug: nothing caught these rejections either. Vitest fails the run for one left unhandled.
@@ -120,7 +121,7 @@ describe("once the session ended", () => {
         entity.is_visible = false;
         await vi.advanceTimersByTimeAsync(0);
 
-        expect(console.warn).toHaveBeenCalledWith(expect.any(String), new Error(SESSION_ENDED));
+        expect(logger.warn).toHaveBeenCalledWith(expect.any(String), new Error(SESSION_ENDED));
     });
 
     it("warns of the entities created under a parent it could not read", async () => {
@@ -132,7 +133,7 @@ describe("once the session ended", () => {
         );
         await vi.advanceTimersByTimeAsync(0);
 
-        expect(console.warn).toHaveBeenCalledWith(expect.any(String), new Error(SESSION_ENDED));
+        expect(logger.warn).toHaveBeenCalledWith(expect.any(String), new Error(SESSION_ENDED));
     });
 
     // Bug: the update loop dropped the promises of the updates it sends, whose rejections were
@@ -157,7 +158,7 @@ describe("once the session ended", () => {
             "broadcastEntities",
             "broadcastSceneSettings",
         ]);
-        const warnings = vi.mocked(console.warn).mock.calls;
+        const warnings = vi.mocked(logger.warn).mock.calls;
         expect(warnings).toEqual(EndedCore.instance.calls.map(() => [expect.any(String), new Error(SESSION_ENDED)]));
     });
 });

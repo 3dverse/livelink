@@ -16,6 +16,7 @@ import type { Entity } from "../../../sources/scene/Entity";
 import { Scene } from "../../../sources/scene/Scene";
 import { Session } from "../../../sources/session/Session";
 import { makeEntity } from "../../helpers/mock-scene";
+import { logger } from "../../../sources/logger";
 
 //------------------------------------------------------------------------------
 const SELF_ID = "00000000-0000-4000-8000-000000000001" as UUID;
@@ -337,7 +338,7 @@ describe("streaming", () => {
         livelink.startStreaming();
         const failure = new Error("Disconnected from the session: closed");
         vi.spyOn(core, "resize").mockRejectedValue(failure);
-        const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+        const debug = vi.spyOn(logger, "debug").mockImplementation(() => {});
 
         fullFrame({ width: 256, height: 64 });
         await Promise.resolve();
@@ -664,13 +665,25 @@ describe("receiving frames", () => {
     });
 
     it("warns about meta data for a client the session does not know", async () => {
-        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
         fullFrame({ width: 128, height: 64 });
         await streamTo(new RecordingConsumer());
 
         receiveFrame({ renderer_timestamp: 0, clients: [{ client_id: OTHER_ID, camera_rtids: [] }] });
 
         expect(warn).toHaveBeenCalledWith("Received metadata for unknown client", OTHER_ID);
+        warn.mockRestore();
+    });
+
+    it("warns once about a client the session does not know, whose meta data comes with every frame", async () => {
+        const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+        fullFrame({ width: 128, height: 64 });
+        await streamTo(new RecordingConsumer());
+
+        receiveFrame({ renderer_timestamp: 0, clients: [{ client_id: OTHER_ID, camera_rtids: [] }] });
+        receiveFrame({ renderer_timestamp: 1, clients: [{ client_id: OTHER_ID, camera_rtids: [] }] });
+
+        expect(warn).toHaveBeenCalledOnce();
         warn.mockRestore();
     });
 

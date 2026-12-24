@@ -16,6 +16,7 @@ import {
     InactivityWarningEvent,
     SessionEvents,
 } from "./SessionEvents";
+import { logger } from "../logger";
 
 /**
  * @internal
@@ -205,7 +206,7 @@ export class Session<ClientType extends Client = Client>
         });
 
         if (!res.ok) {
-            console.debug(`Could not list sessions for scene ${scene_id}: ${res.status}.`);
+            logger.warn(`Could not list sessions for scene ${scene_id}: ${res.status}.`);
             return [];
         }
 
@@ -277,7 +278,7 @@ export class Session<ClientType extends Client = Client>
         });
 
         if (!res.ok) {
-            console.debug(`Could not find session with id ${session_id}.`);
+            logger.debug(`Could not find session with id ${session_id}.`);
             return null;
         }
 
@@ -349,6 +350,11 @@ export class Session<ClientType extends Client = Client>
      * A map of all connected clients
      */
     #clients: Map<UUID, ClientType> = new Map<UUID, ClientType>();
+
+    /**
+     * The clients whose metadata came while they were unknown, each warned of once.
+     */
+    #unknown_client_ids = new Set<UUID>();
 
     /**
      * The unique identifier of the scene the session is running.
@@ -561,9 +567,20 @@ export class Session<ClientType extends Client = Client>
             if (client) {
                 client._updateFromClientMetaData({ client_meta_data });
             } else {
-                console.warn("Received metadata for unknown client", client_id);
+                this.#warnOfUnknownClient({ client_id });
             }
         }
+    }
+
+    /**
+     * Once per client: its metadata comes with every frame.
+     */
+    #warnOfUnknownClient({ client_id }: { client_id: UUID }): void {
+        if (this.#unknown_client_ids.has(client_id)) {
+            return;
+        }
+        this.#unknown_client_ids.add(client_id);
+        logger.warn("Received metadata for unknown client", client_id);
     }
 
     /**
@@ -571,7 +588,8 @@ export class Session<ClientType extends Client = Client>
      * Clients listed before `client_id` is known were already in the session: no `on-client-joined`.
      */
     _onClientJoined({ core, client_info }: { core: LivelinkInstance; client_info: ClientInfo }): void {
-        console.debug("--- Client joined", client_info);
+        logger.debug("Client joined", client_info);
+        this.#unknown_client_ids.delete(client_info.client_id);
         const client = this._instantiateClient({ core, client_info, session_id: this.session_id });
         this.#clients.set(client.id, client);
         if (this.client_id !== null && client.id !== this.client_id) {
