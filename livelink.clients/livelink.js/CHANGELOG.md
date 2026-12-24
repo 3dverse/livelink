@@ -1,5 +1,28 @@
 # @3dverse/livelink
 
+## 0.10.1
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
+  - refactor(livelink.base): move the update loop to its own module
+  - fix(livelink.base): send updates from the frame callback in a browser
+  - Merge branch 'release'
+
+- fix(livelink.js): keep default_speed_kmh out of the presets namespace
+- fix(livelink.js): pick the orbit point before the drag turns the camera
+- fix(livelink.js): cast the orbit point once the cursor settles
+- fix(livelink.js): keep orbit-point picking out of a travel
+- fix(livelink.js): tolerate subpixel overflow of viewports
+- refactor(livelink.js): put every camera step behind the delta cap
+- feat(livelink.js): drive fly's multi-finger drags with a touch stick
+- fix(livelink.js): drive the camera controller from the frame callback
+- fix(livelink.js): do not pivot about a prefetched point the camera has outrun
+- feat(livelink.js): express the camera speed in km/h
+- refactor(livelink.base): move the update loop to its own module
+- fix(livelink.js): keep touch rotation alive after a pinch
+
 ## 0.10.0
 
 ### Minor Changes

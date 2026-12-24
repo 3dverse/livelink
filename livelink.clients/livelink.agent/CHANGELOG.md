@@ -1,5 +1,17 @@
 # @3dverse/livelink-agent
 
+## 0.6.7
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
+  - refactor(livelink.base): move the update loop to its own module
+  - fix(livelink.base): send updates from the frame callback in a browser
+  - Merge branch 'release'
+
+- refactor(livelink.base): move the update loop to its own module
+
 ## 0.6.6
 
 ### Patch Changes
