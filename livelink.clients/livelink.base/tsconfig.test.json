@@ -8,6 +8,6 @@
     // check, it emits nothing.
     "rootDir": "."
   },
-  "include": ["./sources", "./_prebuild", "./tests"],
+  "include": ["./sources", "./_prebuild", "./tests", "./benchmarks"],
   "exclude": ["./ci/**"]
 }

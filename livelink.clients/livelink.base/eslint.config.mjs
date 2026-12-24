@@ -9,7 +9,7 @@ const __dirname = dirname(__filename);
 /** @type {import('eslint').Linter.Config[]} */
 export default [
     {
-        ignores: ["ci/**/*", "eslint.config.mjs", "vitest.config.ts"],
+        ignores: ["ci/**/*", "eslint.config.mjs", "vitest.config.ts", "vitest.bench.config.ts"],
     },
     {
         languageOptions: {
@@ -20,7 +20,7 @@ export default [
         },
     },
     {
-        files: ["tests/**/*.ts"],
+        files: ["tests/**/*.ts", "benchmarks/**/*.ts"],
         languageOptions: {
             parserOptions: {
                 project: ["./tsconfig.test.json"],

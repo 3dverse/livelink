@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
     "pretest": "npm run generate && npm run typecheck",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "bench": "vitest bench --config vitest.bench.config.ts",
+    "bench:memory": "vitest run --config vitest.bench.config.ts --disable-console-intercept"
   },
   "dependencies": {
     "@3dverse/livelink.core": "^1.1.24",
