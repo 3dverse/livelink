@@ -77,4 +77,25 @@ describe("TypedEventTarget", () => {
 
         expect(result).toBe(true);
     });
+
+    it("returns true when an event is dispatched before any listener was added", () => {
+        const target = new TypedEventTarget<TestEvents>();
+
+        expect(target._dispatchEvent(makeFooEvent("hello"))).toBe(true);
+    });
+
+    it("takes the removal of a listener before any was added", () => {
+        const target = new TypedEventTarget<TestEvents>();
+
+        expect(() => target.removeEventListener("on-foo", () => {})).not.toThrow();
+    });
+
+    it("tells whether a listener was ever added", () => {
+        const target = new TypedEventTarget<TestEvents>();
+        expect(target._is_listened).toBe(false);
+
+        target.addEventListener("on-foo", () => {});
+
+        expect(target._is_listened).toBe(true);
+    });
 });
