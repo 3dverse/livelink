@@ -1,31 +1,29 @@
 //------------------------------------------------------------------------------
-import type { FrameProfileLayout, FrameProfileSample } from "@3dverse/livelink";
-
-//------------------------------------------------------------------------------
-const NS_PER_MS = 1e6;
-
-/**
- * The rows of the GPU track, from the command buffers down to the nodes of their graphs.
- */
-const GPU_ROW = { command_buffer: 0, command_buffer_scope: 1, graph: 2, node: 3 } as const;
-const GPU_ROW_COUNT = 4;
-
-/**
- * The renderer's CPU scope that only waits for the GPU to finish.
- */
-const GPU_WAIT_SCOPE_NAME = "wait for the GPU";
+import type { FrameProfile, FrameProfileLane, FrameProfileScope } from "@3dverse/livelink";
 
 //------------------------------------------------------------------------------
 /**
- * A frame measured, with the layout its indices refer to.
+ * The renderer's scopes that do no work: waiting for the GPU or for the encoder to finish, and
+ * sleeping to hold the frame rate.
  */
-export type ProfiledFrame = { layout: FrameProfileLayout; sample: FrameProfileSample };
+const IDLE_SCOPE_NAMES = ["wait for the GPU", "wait for the encoder", "pacing"];
 
+/**
+ * Half the renderer's tick of 100 nanoseconds, in milliseconds: what two times that are the same
+ * tick may differ by once converted.
+ */
+const TIME_TOLERANCE_MS = 0.00005;
+
+//------------------------------------------------------------------------------
 /**
  * Something that ran during a frame, placed on the frame's timeline.
  */
 export type Span = {
-    track: "cpu" | "gpu";
+    kind: FrameProfileLane["kind"];
+
+    /**
+     * The row of the span among all the tracks' rows.
+     */
     row: number;
 
     /**
@@ -43,28 +41,49 @@ export type Span = {
 };
 
 /**
+ * A lane of a frame as a flame chart draws it: a thread of the renderer, or its GPU.
+ */
+export type Track = {
+    kind: FrameProfileLane["kind"];
+    label: string;
+
+    /**
+     * The first of the track's rows, among all the tracks' rows.
+     */
+    first_row: number;
+    row_count: number;
+};
+
+/**
  * A frame as a flame chart draws it.
  */
 export type FrameTimeline = {
+    /**
+     * The thread starting the frames first, then the other threads, then the GPU.
+     */
+    tracks: Array<Track>;
     spans: Array<Span>;
-    cpu_row_count: number;
-    gpu_row_count: number;
 
     /**
-     * The range the spans cover, in milliseconds from the start of the frame. GPU work measured in
-     * an earlier frame starts before 0.
+     * The range the spans cover, in milliseconds from the start of the frame. A scope that started
+     * in an earlier frame starts before 0.
      */
     start_ms: number;
     end_ms: number;
 };
 
 /**
- * A render graph node over the frames kept.
+ * A scope of the GPU's work no other scope runs in, over the frames kept.
  */
-export type NodeCost = {
+export type GpuScopeCost = {
     key: string;
-    graph: string;
-    node: string;
+    scope: string;
+
+    /**
+     * The scope it runs in, empty when it runs in none.
+     */
+    parent: string;
+
     median_ms: number;
     max_ms: number;
     draw_call_count: number;
@@ -78,7 +97,7 @@ export type CpuScopeCost = {
     scope: string;
 
     /**
-     * The scope it runs in, empty for the frame.
+     * The scope it runs in, empty when it runs in none.
      */
     parent: string;
 
@@ -96,39 +115,8 @@ export type CpuScopeCost = {
 };
 
 //------------------------------------------------------------------------------
-function toMs({ layout }: ProfiledFrame, ticks: number): number {
-    return (ticks * layout.ns_per_tick) / NS_PER_MS;
-}
-
-//------------------------------------------------------------------------------
-/**
- * The time the renderer's CPU spent on a frame, in milliseconds: its first scope is the frame.
- */
-export function cpuFrameMs(frame: ProfiledFrame): number {
-    return toMs(frame, frame.sample.cpu_scopes.find(scope => scope.index === 0)?.duration ?? 0);
-}
-
-//------------------------------------------------------------------------------
-/**
- * The part of a frame's CPU time the renderer spent idle, waiting for the GPU, in milliseconds.
- */
-export function cpuIdleMs(frame: ProfiledFrame): number {
-    const ticks = frame.sample.cpu_scopes
-        .filter(({ index }) => frame.layout.cpu_scopes[index].name === GPU_WAIT_SCOPE_NAME)
-        .reduce((sum, { duration }) => sum + duration, 0);
-    return toMs(frame, ticks);
-}
-
-//------------------------------------------------------------------------------
-/**
- * The time the GPU spent on the command buffers of a frame, in milliseconds.
- */
-export function gpuFrameMs(frame: ProfiledFrame): number {
-    const ticks = frame.sample.gpu_command_buffers.reduce((sum, { scopes }) => {
-        const last = scopes.at(-1);
-        return last ? sum + last.start + last.duration - scopes[0].start : sum;
-    }, 0);
-    return toMs(frame, ticks);
+function isIdle({ name }: FrameProfileScope): boolean {
+    return IDLE_SCOPE_NAMES.includes(name);
 }
 
 //------------------------------------------------------------------------------
@@ -139,136 +127,194 @@ function median(values: Array<number>): number {
 }
 
 //------------------------------------------------------------------------------
-function graphLabel({ name, view_index }: FrameProfileLayout["gpu_graphs"][number]): string {
-    return view_index < 0 ? name : `${name} (view ${view_index})`;
+function labelOf({ kind, name, id }: FrameProfileLane): string {
+    return name || (kind === "gpu" ? "GPU" : `Thread ${id}`);
 }
 
 //------------------------------------------------------------------------------
 /**
- * Place what ran during a frame on its timeline.
- *
- * The CPU's times count from the start of the frame. The GPU's are on its own clock: they are
- * placed so that its work ends when the renderer read its results, which is when it ended at the
- * latest.
+ * The index, among the scopes of a lane, of the scope each one runs in: null for a scope running in
+ * none, or in one that comes with a later frame.
  */
-export function buildFrameTimeline(frame: ProfiledFrame): FrameTimeline {
-    const { layout, sample } = frame;
-    const spans: Array<Span> = [];
+export function scopeParents({ scopes }: Pick<FrameProfileLane, "scopes">): Array<number | null> {
+    const parents = new Array<number | null>(scopes.length).fill(null);
+    const order = scopes
+        .map((_, index) => index)
+        .sort((a, b) => scopes[a].start - scopes[b].start || scopes[a].depth - scopes[b].depth);
 
-    // A parent comes before its children.
-    const depths: Array<number> = [];
-    for (const { parent } of layout.cpu_scopes) {
-        depths.push(parent === null ? 0 : depths[parent] + 1);
-    }
-    for (const { index, start, duration, run_count } of sample.cpu_scopes) {
-        spans.push({
-            track: "cpu",
-            row: depths[index],
-            start_ms: toMs(frame, start),
-            duration_ms: toMs(frame, duration),
-            name: layout.cpu_scopes[index].name,
-            detail: run_count > 1 ? `CPU scope, ${run_count} runs added, from the first` : "CPU scope",
-        });
-    }
-
-    const blocks = [...sample.gpu_command_buffers, ...sample.gpu_graphs];
-    const gpu_end = Math.max(
-        0,
-        ...blocks.flatMap(({ origin, scopes }) => scopes.map(scope => origin + scope.start + scope.duration)),
-    );
-    const onFrame = (gpu_ticks: number): number => toMs(frame, sample.gpu_read - (gpu_end - gpu_ticks));
-    const pushBlock = ({
-        origin,
-        scopes,
-        row,
-        name,
-        detail,
-    }: {
-        origin: number;
-        scopes: Array<{ start: number; duration: number }>;
-        row: number;
-        name: string;
-        detail: string;
-    }): void => {
-        const last = scopes.at(-1);
-        if (!last) {
-            return;
+    // The last scope met at each depth.
+    const last: Array<number | undefined> = [];
+    for (const index of order) {
+        const { depth, start } = scopes[index];
+        const candidate = depth > 0 ? last[depth - 1] : undefined;
+        if (candidate !== undefined) {
+            const { start: parent_start, duration } = scopes[candidate];
+            if (start <= parent_start + duration + TIME_TOLERANCE_MS) {
+                parents[index] = candidate;
+            }
         }
-        const start = origin + scopes[0].start;
-        const duration = last.start + last.duration - scopes[0].start;
-        spans.push({ track: "gpu", row, start_ms: onFrame(start), duration_ms: toMs(frame, duration), name, detail });
+        last[depth] = index;
+        last.length = depth + 1;
+    }
+    return parents;
+}
+
+//------------------------------------------------------------------------------
+/**
+ * The part of a frame the thread starting the frames spent idle, in milliseconds.
+ */
+export function cpuIdleMs(frame: FrameProfile): number {
+    const lane = frame.lanes.find(({ id }) => id === frame.frame_lane_id);
+    if (!lane) {
+        return 0;
+    }
+
+    // An idle scope running in another is counted with it.
+    const parents = scopeParents(lane);
+    const isInIdle = (index: number): boolean => {
+        for (let parent = parents[index]; parent !== null; parent = parents[parent]) {
+            if (isIdle(lane.scopes[parent])) {
+                return true;
+            }
+        }
+        return false;
     };
+    return lane.scopes
+        .filter((scope, index) => isIdle(scope) && !isInIdle(index))
+        .reduce((sum, { duration }) => sum + duration, 0);
+}
 
-    for (const { index, origin, scopes } of sample.gpu_command_buffers) {
-        const command_buffer = layout.gpu_command_buffers[index];
-        pushBlock({ origin, scopes, row: GPU_ROW.command_buffer, name: command_buffer.name, detail: "Command buffer" });
-        for (const scope of scopes) {
-            spans.push({
-                track: "gpu",
-                row: GPU_ROW.command_buffer_scope,
-                start_ms: onFrame(origin + scope.start),
-                duration_ms: toMs(frame, scope.duration),
-                name: command_buffer.scopes[scope.index],
-                detail: `Scope of ${command_buffer.name}`,
-            });
-        }
+//------------------------------------------------------------------------------
+/**
+ * The time the GPU spent on a frame, in milliseconds: its scopes running in no other.
+ */
+export function gpuFrameMs(frame: FrameProfile): number {
+    return frame.lanes
+        .filter(({ kind }) => kind === "gpu")
+        .flatMap(({ scopes }) => scopes)
+        .filter(({ depth }) => depth === 0)
+        .reduce((sum, { duration }) => sum + duration, 0);
+}
+
+//------------------------------------------------------------------------------
+function detailOf({ lane, scope }: { lane: FrameProfileLane; scope: FrameProfileScope }): string {
+    if (lane.kind === "cpu") {
+        return `CPU scope of ${labelOf(lane)}`;
     }
+    return scope.draw_call_count > 0
+        ? `GPU scope, ${scope.draw_call_count} draw calls, ${scope.instance_count} instances`
+        : "GPU scope";
+}
 
-    for (const { index, origin, scopes } of sample.gpu_graphs) {
-        const graph = layout.gpu_graphs[index];
-        const label = graphLabel(graph);
-        pushBlock({ origin, scopes, row: GPU_ROW.graph, name: label, detail: "Render graph" });
-        for (const node of scopes) {
+//------------------------------------------------------------------------------
+/**
+ * Place what ran during a frame on its timeline: a track per lane something ran on, a row per
+ * depth of its scopes.
+ */
+export function buildFrameTimeline(frame: FrameProfile): FrameTimeline {
+    const isFrameLane = ({ id }: FrameProfileLane): boolean => id === frame.frame_lane_id;
+    const lanes = frame.lanes.filter(({ scopes }) => scopes.length > 0);
+    const ordered = [
+        ...lanes.filter(lane => isFrameLane(lane)),
+        ...lanes.filter(lane => lane.kind === "cpu" && !isFrameLane(lane)),
+        ...lanes.filter(lane => lane.kind === "gpu" && !isFrameLane(lane)),
+    ];
+
+    const tracks: Array<Track> = [];
+    const spans: Array<Span> = [];
+    let first_row = 0;
+    for (const lane of ordered) {
+        const row_count = Math.max(...lane.scopes.map(({ depth }) => depth)) + 1;
+        tracks.push({ kind: lane.kind, label: labelOf(lane), first_row, row_count });
+        for (const scope of lane.scopes) {
             spans.push({
-                track: "gpu",
-                row: GPU_ROW.node,
-                start_ms: onFrame(origin + node.start),
-                duration_ms: toMs(frame, node.duration),
-                name: graph.scopes[node.index],
-                detail: `Node ${node.index} of ${label}, ${node.draw_call_count} draw calls, ${node.instance_count} instances`,
+                kind: lane.kind,
+                row: first_row + scope.depth,
+                start_ms: scope.start,
+                duration_ms: scope.duration,
+                name: scope.name,
+                detail: detailOf({ lane, scope }),
             });
         }
+        first_row += row_count;
     }
 
     return {
+        tracks,
         spans,
-        cpu_row_count: Math.max(0, ...depths) + 1,
-        gpu_row_count: GPU_ROW_COUNT,
         start_ms: Math.min(0, ...spans.map(span => span.start_ms)),
-        end_ms: Math.max(cpuFrameMs(frame), ...spans.map(span => span.start_ms + span.duration_ms)),
+        end_ms: Math.max(frame.duration, ...spans.map(span => span.start_ms + span.duration_ms)),
     };
 }
 
 //------------------------------------------------------------------------------
 /**
- * The costliest render graph nodes over frames, by their median time. A node is told by its index
- * in its graph, names repeating.
+ * The names of the scopes a scope runs in, the outermost first.
  */
-export function costliestNodes({ frames, count }: { frames: Array<ProfiledFrame>; count: number }): Array<NodeCost> {
-    const runs = new Map<string, { graph: string; node: string; ms: Array<number>; draw_calls: Array<number> }>();
+function pathOf({
+    scopes,
+    parents,
+    index,
+}: {
+    scopes: Array<FrameProfileScope>;
+    parents: Array<number | null>;
+    index: number;
+}): Array<string> {
+    const path: Array<string> = [];
+    for (let parent = parents[index]; parent !== null; parent = parents[parent]) {
+        path.unshift(scopes[parent].name);
+    }
+    return path;
+}
+
+//------------------------------------------------------------------------------
+/**
+ * The costliest scopes of the GPU's work over frames, by their median time: the scopes no other
+ * runs in, such as the nodes of a render graph. Scopes of the same name running in the same scopes
+ * are told apart by their order in the frame, names repeating.
+ */
+export function costliestGpuScopes({
+    frames,
+    count,
+}: {
+    frames: Array<FrameProfile>;
+    count: number;
+}): Array<GpuScopeCost> {
+    const runs = new Map<string, { scope: string; parent: string; ms: Array<number>; draw_calls: Array<number> }>();
     for (const frame of frames) {
-        for (const { index, scopes } of frame.sample.gpu_graphs) {
-            const graph = frame.layout.gpu_graphs[index];
-            for (const node of scopes) {
-                const key = `${graph.render_graph_id}:${graph.view_index}:${graph.name}:${node.index}`;
-                const run = runs.get(key) ?? {
-                    graph: graphLabel(graph),
-                    node: graph.scopes[node.index],
-                    ms: [],
-                    draw_calls: [],
-                };
-                run.ms.push(toMs(frame, node.duration));
-                run.draw_calls.push(node.draw_call_count);
-                runs.set(key, run);
-            }
+        for (const lane of frame.lanes.filter(({ kind }) => kind === "gpu")) {
+            const parents = scopeParents(lane);
+            const has_children = new Set(parents);
+            const met = new Map<string, number>();
+            lane.scopes
+                .map((scope, index) => ({ scope, index }))
+                .filter(({ index }) => !has_children.has(index))
+                .sort((a, b) => a.scope.start - b.scope.start)
+                .forEach(({ scope, index }) => {
+                    const path = pathOf({ scopes: lane.scopes, parents, index });
+                    const place = `${lane.name}/${path.join("/")}/${scope.name}`;
+                    const rank = met.get(place) ?? 0;
+                    met.set(place, rank + 1);
+
+                    const key = `${place}#${rank}`;
+                    const run = runs.get(key) ?? {
+                        scope: scope.name,
+                        parent: path.at(-1) ?? "",
+                        ms: [],
+                        draw_calls: [],
+                    };
+                    run.ms.push(scope.duration);
+                    run.draw_calls.push(scope.draw_call_count);
+                    runs.set(key, run);
+                });
         }
     }
 
     return [...runs.entries()]
-        .map(([key, { graph, node, ms, draw_calls }]) => ({
+        .map(([key, { scope, parent, ms, draw_calls }]) => ({
             key,
-            graph,
-            node,
+            scope,
+            parent,
             median_ms: median(ms),
             max_ms: Math.max(...ms),
             draw_call_count: median(draw_calls),
@@ -280,13 +326,14 @@ export function costliestNodes({ frames, count }: { frames: Array<ProfiledFrame>
 //------------------------------------------------------------------------------
 /**
  * The costliest CPU scopes over frames, by the median of their own time: the scopes running in a
- * scope are counted apart, or the frame and what holds most of it would always come first.
+ * scope are counted apart, or what holds most of the frame would always come first. The runs of a
+ * scope in a frame are added, whatever the thread. The scopes doing no work are left out.
  */
 export function costliestCpuScopes({
     frames,
     count,
 }: {
-    frames: Array<ProfiledFrame>;
+    frames: Array<FrameProfile>;
     count: number;
 }): Array<CpuScopeCost> {
     const runs = new Map<
@@ -294,22 +341,37 @@ export function costliestCpuScopes({
         { scope: string; parent: string; self: Array<number>; total: Array<number>; run_counts: Array<number> }
     >();
     for (const frame of frames) {
-        const { cpu_scopes } = frame.layout;
-        const children_ticks = new Map<number, number>();
-        for (const { index, duration } of frame.sample.cpu_scopes) {
-            const { parent } = cpu_scopes[index];
-            if (parent !== null) {
-                children_ticks.set(parent, (children_ticks.get(parent) ?? 0) + duration);
-            }
+        const in_frame = new Map<
+            string,
+            { scope: string; parent: string; self: number; total: number; runs: number }
+        >();
+        for (const lane of frame.lanes.filter(({ kind }) => kind === "cpu")) {
+            const parents = scopeParents(lane);
+            const children_ms = new Map<number, number>();
+            parents.forEach((parent, index) => {
+                if (parent !== null) {
+                    children_ms.set(parent, (children_ms.get(parent) ?? 0) + lane.scopes[index].duration);
+                }
+            });
+
+            lane.scopes.forEach((scope, index) => {
+                if (isIdle(scope)) {
+                    return;
+                }
+                const parent = parents[index] === null ? "" : lane.scopes[parents[index]].name;
+                const key = `${parent}/${scope.name}`;
+                const run = in_frame.get(key) ?? { scope: scope.name, parent, self: 0, total: 0, runs: 0 };
+                run.self += Math.max(0, scope.duration - (children_ms.get(index) ?? 0));
+                run.total += scope.duration;
+                run.runs++;
+                in_frame.set(key, run);
+            });
         }
 
-        for (const { index, duration, run_count } of frame.sample.cpu_scopes) {
-            const { name, parent } = cpu_scopes[index];
-            const parent_name = parent === null ? "" : cpu_scopes[parent].name;
-            const key = `${parent_name}/${name}`;
-            const run = runs.get(key) ?? { scope: name, parent: parent_name, self: [], total: [], run_counts: [] };
-            run.self.push(toMs(frame, Math.max(0, duration - (children_ticks.get(index) ?? 0))));
-            run.total.push(toMs(frame, duration));
+        for (const [key, { scope, parent, self, total, runs: run_count }] of in_frame) {
+            const run = runs.get(key) ?? { scope, parent, self: [], total: [], run_counts: [] };
+            run.self.push(self);
+            run.total.push(total);
             run.run_counts.push(run_count);
             runs.set(key, run);
         }

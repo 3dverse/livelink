@@ -153,14 +153,12 @@ export class EntityRegistry<EntityType extends Entity = Entity> {
 
         let i = 0;
         for (const entity of this.#dirty_entities) {
-            update_command[i++] = {
-                entity_components: entity._core,
-                dirty_components: entity._dirty_components,
-                deleted_components: entity._deleted_components,
-            };
+            const dirty_components = entity._dirty_components;
+            const deleted_components = entity._deleted_components;
+            update_command[i++] = { entity_components: entity._core, dirty_components, deleted_components };
 
             if (entity.auto_broadcast) {
-                this.#updateBroadcastList({ entity });
+                this.#updateBroadcastList({ entity, dirty_components, deleted_components });
             }
 
             entity._clearDirtyState();
@@ -210,19 +208,27 @@ export class EntityRegistry<EntityType extends Entity = Entity> {
     /**
      * @internal
      */
-    #updateBroadcastList({ entity }: { entity: EntityType }): void {
+    #updateBroadcastList({
+        entity,
+        dirty_components,
+        deleted_components,
+    }: {
+        entity: EntityType;
+        dirty_components: Array<ComponentName>;
+        deleted_components: Array<ComponentName>;
+    }): void {
         const broadcast_data = this.#entities_to_persist.get(entity);
         if (!broadcast_data) {
             this.#entities_to_persist.set(entity, {
-                unsaved_components: new Set(entity._dirty_components),
-                deleted_components: new Set(entity._deleted_components),
+                unsaved_components: new Set(dirty_components),
+                deleted_components: new Set(deleted_components),
             });
         } else {
-            for (const component_name of entity._dirty_components) {
+            for (const component_name of dirty_components) {
                 broadcast_data.unsaved_components.add(component_name);
                 broadcast_data.deleted_components.delete(component_name);
             }
-            for (const component_name of entity._deleted_components) {
+            for (const component_name of deleted_components) {
                 broadcast_data.deleted_components.add(component_name);
                 broadcast_data.unsaved_components.delete(component_name);
             }

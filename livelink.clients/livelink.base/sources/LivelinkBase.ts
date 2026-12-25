@@ -27,6 +27,7 @@ import type { Entity } from "./scene/Entity";
 import type { Session, SessionSelector } from "./session/Session";
 import type { SessionInfo } from "./session/SessionInfo";
 import { startUpdateLoop, type UpdateLoopRates } from "./updateLoop";
+import { logger } from "./logger";
 
 /**
  * Represents the various stages of the Livelink connection process.
@@ -163,7 +164,7 @@ export abstract class LivelinkBase<
             onProgress?: LivelinkProgressCallback;
         },
     ): Promise<LivelinkType> {
-        console.debug(`Starting new session on scene '${scene_id}'`);
+        logger.debug(`Starting new session on scene '${scene_id}'`);
         onProgress?.("creating-session");
         const session = await this._session_class.create({ scene_id, token, is_transient, options: session_options });
         return await this.join({ session, is_headless, onProgress });
@@ -210,12 +211,12 @@ export abstract class LivelinkBase<
             onProgress?: LivelinkProgressCallback;
         },
     ): Promise<LivelinkType> {
-        console.debug(`Looking for sessions on scene '${scene_id}'`);
+        logger.debug(`Looking for sessions on scene '${scene_id}'`);
         onProgress?.("finding-session");
         const session = await this._session_class.find({ scene_id, token, session_selector });
 
         if (session === null) {
-            console.debug(
+            logger.debug(
                 `There's no session currently running on scene '${scene_id}' and satisfiying the provided selector criteria`,
             );
             return await (LivelinkBase.start<SessionType, LivelinkType>).call(this, {
@@ -229,10 +230,10 @@ export abstract class LivelinkBase<
         }
 
         try {
-            console.debug("Found session, joining...", session);
+            logger.debug(`Found session '${session.session_id}', joining...`);
             return await this.join({ session, is_headless, onProgress });
         } catch {
-            console.error(`Failed to join session '${session.session_id}', trying again with another session.`);
+            logger.error(`Failed to join session '${session.session_id}', trying again with another session.`);
 
             return await (LivelinkBase.join_or_start<SessionType, LivelinkType>).call(this, {
                 scene_id,
@@ -612,9 +613,9 @@ export abstract class LivelinkBase<
 
     /**
      * Set the consumer of the profile of the frames, or none. The renderer sends this client the
-     * profile of every frame it renders while there is a consumer: first a layout, then a sample
-     * per frame, those of the other clients' frames included. One more sample may arrive after
-     * the consumer is removed, and is dropped.
+     * profile of every frame it renders while there is a consumer, the frames it renders for the
+     * other clients included. One more frame may arrive after the consumer is removed, and is
+     * dropped.
      *
      * A consumer set before the client is configured (see {@link configureRemoteServer}) starts
      * receiving once it is.
@@ -830,7 +831,7 @@ export abstract class LivelinkBase<
      * The update loop has no caller to tell that its updates could not be sent.
      */
     #warnOfUnsentUpdates = (error: unknown): void => {
-        console.warn("Could not send the updates", error);
+        logger.warn("Could not send the updates", error);
     };
 
     /**
@@ -924,8 +925,7 @@ export abstract class LivelinkBase<
         this.#core.addEventListener("on-client-connected", this.#onClientConnectedEvent);
         this.#core.addEventListener("on-clients-disconnected", this.#onClientsDisconnectedEvent);
         this.#core.addEventListener("on-asset-loading-status-received", this.scene._onAssetLoadingStatusReceived);
-        this.#core.addEventListener("on-frame-profile-layout-received", this.#onFrameProfileLayoutReceived);
-        this.#core.addEventListener("on-frame-profile-sample-received", this.#onFrameProfileSampleReceived);
+        this.#core.addEventListener("on-frame-profile-received", this.#onFrameProfileReceived);
     }
 
     /**
@@ -947,22 +947,14 @@ export abstract class LivelinkBase<
         this.#core.removeEventListener("on-client-connected", this.#onClientConnectedEvent);
         this.#core.removeEventListener("on-clients-disconnected", this.#onClientsDisconnectedEvent);
         this.#core.removeEventListener("on-asset-loading-status-received", this.scene._onAssetLoadingStatusReceived);
-        this.#core.removeEventListener("on-frame-profile-layout-received", this.#onFrameProfileLayoutReceived);
-        this.#core.removeEventListener("on-frame-profile-sample-received", this.#onFrameProfileSampleReceived);
+        this.#core.removeEventListener("on-frame-profile-received", this.#onFrameProfileReceived);
     }
 
     /**
      *
      */
-    #onFrameProfileLayoutReceived = ({ layout }: Events.FrameProfileLayoutEvent): void => {
-        this.#frame_profile_consumer?.consumeFrameProfileLayout({ layout });
-    };
-
-    /**
-     *
-     */
-    #onFrameProfileSampleReceived = ({ sample }: Events.FrameProfileSampleEvent): void => {
-        this.#frame_profile_consumer?.consumeFrameProfileSample({ sample });
+    #onFrameProfileReceived = ({ profile }: Events.FrameProfileEvent): void => {
+        this.#frame_profile_consumer?.consumeFrameProfile({ profile });
     };
 
     /**
@@ -970,7 +962,7 @@ export abstract class LivelinkBase<
      */
     #onEntitiesCreated = (event: Events.EntitiesCreatedEvent): void => {
         this.scene._onEntitiesCreated(event).catch((error: unknown) => {
-            console.warn("Could not add the entities created", error);
+            logger.warn("Could not add the entities created", error);
         });
     };
 

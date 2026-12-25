@@ -4,11 +4,7 @@ import type { Commands, Enums, LivelinkCore, Mat4, Queries, RTID, UUID, Vec2i } 
 import { LivelinkBase } from "../../../sources/LivelinkBase";
 import type { AudioConsumer } from "../../../sources/audio/AudioConsumer";
 import type { AudioPacket } from "../../../sources/audio/AudioPacket";
-import type {
-    FrameProfileConsumer,
-    FrameProfileLayout,
-    FrameProfileSample,
-} from "../../../sources/rendering/profiling/FrameProfileConsumer";
+import type { FrameProfile, FrameProfileConsumer } from "../../../sources/rendering/profiling/FrameProfileConsumer";
 import { EncodedFrameConsumer } from "../../../sources/rendering/streaming/EncodedFrameConsumer";
 import type { EncodedFrame } from "../../../sources/rendering/streaming/EncodedFrame";
 import { Rect } from "../../../sources/rendering/surfaces/Rect";
@@ -16,6 +12,7 @@ import type { Entity } from "../../../sources/scene/Entity";
 import { Scene } from "../../../sources/scene/Scene";
 import { Session } from "../../../sources/session/Session";
 import { makeEntity } from "../../helpers/mock-scene";
+import { logger } from "../../../sources/logger";
 
 //------------------------------------------------------------------------------
 const SELF_ID = "00000000-0000-4000-8000-000000000001" as UUID;
@@ -337,7 +334,7 @@ describe("streaming", () => {
         livelink.startStreaming();
         const failure = new Error("Disconnected from the session: closed");
         vi.spyOn(core, "resize").mockRejectedValue(failure);
-        const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+        const debug = vi.spyOn(logger, "debug").mockImplementation(() => {});
 
         fullFrame({ width: 256, height: 64 });
         await Promise.resolve();
@@ -664,13 +661,25 @@ describe("receiving frames", () => {
     });
 
     it("warns about meta data for a client the session does not know", async () => {
-        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
         fullFrame({ width: 128, height: 64 });
         await streamTo(new RecordingConsumer());
 
         receiveFrame({ renderer_timestamp: 0, clients: [{ client_id: OTHER_ID, camera_rtids: [] }] });
 
         expect(warn).toHaveBeenCalledWith("Received metadata for unknown client", OTHER_ID);
+        warn.mockRestore();
+    });
+
+    it("warns once about a client the session does not know, whose meta data comes with every frame", async () => {
+        const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+        fullFrame({ width: 128, height: 64 });
+        await streamTo(new RecordingConsumer());
+
+        receiveFrame({ renderer_timestamp: 0, clients: [{ client_id: OTHER_ID, camera_rtids: [] }] });
+        receiveFrame({ renderer_timestamp: 1, clients: [{ client_id: OTHER_ID, camera_rtids: [] }] });
+
+        expect(warn).toHaveBeenCalledOnce();
         warn.mockRestore();
     });
 
@@ -887,36 +896,34 @@ describe("input and ray casts", () => {
 });
 
 describe("the frame profile", () => {
-    const LAYOUT: FrameProfileLayout = {
-        version: 1,
-        ns_per_tick: 100,
-        cpu_scopes: [{ name: "frame", parent: null }],
-        gpu_command_buffers: [],
-        gpu_graphs: [],
-    };
-    const SAMPLE: FrameProfileSample = {
-        layout_version: 1,
-        gpu_read: 150,
-        cpu_scopes: [{ index: 0, start: 0, duration: 200, run_count: 1 }],
-        gpu_command_buffers: [],
-        gpu_graphs: [],
+    const PROFILE: FrameProfile = {
+        frame_number: 7,
+        start: 1000,
+        duration: 16,
+        dropped_event_count: 0,
+        gpu_times: "none",
+        frame_lane_id: 1,
+        lanes: [
+            {
+                id: 1,
+                kind: "cpu",
+                name: "Main",
+                has_ended: false,
+                scopes: [{ name: "tick", depth: 0, start: 0, duration: 2, draw_call_count: 0, instance_count: 0 }],
+            },
+        ],
     };
 
     class RecordingProfileConsumer implements FrameProfileConsumer {
-        layouts: Array<FrameProfileLayout> = [];
-        samples: Array<FrameProfileSample> = [];
+        profiles: Array<FrameProfile> = [];
 
-        consumeFrameProfileLayout({ layout }: { layout: FrameProfileLayout }): void {
-            this.layouts.push(layout);
-        }
-        consumeFrameProfileSample({ sample }: { sample: FrameProfileSample }): void {
-            this.samples.push(sample);
+        consumeFrameProfile({ profile }: { profile: FrameProfile }): void {
+            this.profiles.push(profile);
         }
     }
 
     function receiveProfile(): void {
-        core.dispatchEvent(Object.assign(new Event("on-frame-profile-layout-received"), { layout: LAYOUT }));
-        core.dispatchEvent(Object.assign(new Event("on-frame-profile-sample-received"), { sample: SAMPLE }));
+        core.dispatchEvent(Object.assign(new Event("on-frame-profile-received"), { profile: PROFILE }));
     }
 
     /**
@@ -961,15 +968,14 @@ describe("the frame profile", () => {
         expect(core.profile_requests).toEqual([]);
     });
 
-    it("hands the layouts and the samples to its consumer", async () => {
+    it("hands the frames to its consumer", async () => {
         await joinAndConfigure();
         const consumer = new RecordingProfileConsumer();
         livelink.setFrameProfileConsumer({ frame_profile_consumer: consumer });
 
         receiveProfile();
 
-        expect(consumer.layouts).toEqual([LAYOUT]);
-        expect(consumer.samples).toEqual([SAMPLE]);
+        expect(consumer.profiles).toEqual([PROFILE]);
     });
 
     it("drops what arrives once its consumer is removed", async () => {
@@ -980,7 +986,7 @@ describe("the frame profile", () => {
 
         receiveProfile();
 
-        expect(consumer.samples).toEqual([]);
+        expect(consumer.profiles).toEqual([]);
     });
 
     it("is refused to a headless client, which the renderer profiles nothing for", async () => {

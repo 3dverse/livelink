@@ -1,3 +1,5 @@
+import { logger } from "../../logger";
+
 /**
  * @category Rendering Surfaces
  */
@@ -31,7 +33,7 @@ export class Rect {
         height?: number;
     }) {
         if (!this.#isValid({ left, top, right, bottom, width, height })) {
-            console.error("Invalid rect", this);
+            logger.error("Invalid rect", this);
         }
 
         this.left = left;

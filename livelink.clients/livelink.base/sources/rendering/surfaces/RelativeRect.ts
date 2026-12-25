@@ -1,5 +1,6 @@
 //------------------------------------------------------------------------------
 import { Rect } from "./Rect";
+import { logger } from "../../logger";
 
 /**
  * A rect relative to another one, its values in the [0,1] range.
@@ -35,7 +36,7 @@ export class RelativeRect extends Rect {
         super({ left, top, right, bottom, width, height });
 
         if (!this.#areValuesRelative()) {
-            console.error("Relative rect values must fall in [0,1] range", this);
+            logger.error("Relative rect values must fall in [0,1] range", this);
         }
     }
 

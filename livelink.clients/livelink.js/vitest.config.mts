@@ -1,6 +1,11 @@
 import { defineConfig } from "vitest/config";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import pkg from "./package.json";
+
+const pkg = JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8")) as {
+    name: string;
+    version: string;
+};
 
 export default defineConfig({
     define: {

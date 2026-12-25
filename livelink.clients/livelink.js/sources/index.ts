@@ -6,6 +6,7 @@ export type * from "@3dverse/livelink.core";
 // the public surface — a base flavour published next to the browser one it exists to back would be
 // pure noise in the documentation.
 export * from "@livelink.base/EditionEvent";
+export * from "@livelink.base/logger";
 export type { LivelinkConnectionStage, LivelinkProgressCallback } from "@livelink.base/LivelinkBase";
 export type { UpdateLoopRates } from "@livelink.base/updateLoop";
 export * from "@livelink.base/session/ClientInfo";

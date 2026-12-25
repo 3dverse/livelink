@@ -512,11 +512,14 @@ export function createServer({ sessions, version }: { sessions: SessionRegistry;
             description:
                 "Measure what the renderer spends on the frames of the client's camera of a joined session. " +
                 "Captures frames in a loop with the renderer's profiler on, then answers, over the frames " +
-                "measured, the median, minimum and maximum time in milliseconds of each node of the camera's " +
-                "render graph that ran, with the medians of its draw calls and instances, of the graph as a " +
-                "whole, of the scopes of the client's command buffer, and of the renderer's CPU scopes, the " +
-                "first being the whole frame. GPU and CPU times are on different clocks: compare each with its " +
-                "own kind. To measure a change (a shader, a material, a setting), profile before and after it, " +
+                "measured, the median, minimum and maximum time in milliseconds of the whole frame, of the " +
+                "GPU's work for the client and of each scope it is made of (gpu_scopes: the camera's render " +
+                "graphs holding their nodes, with the medians of their draw calls and instances, then what " +
+                "follows them), of the scopes of the thread encoding and sending the client's frames, and of " +
+                "the scopes of the renderer's other threads. A frame runs up to the start of the next one. " +
+                "gpu_times tells whether the GPU's times are on the clock of the threads (calibrated) or " +
+                "placed as ending when the renderer read them (estimated). To measure a change (a shader, a " +
+                "material, a setting), profile before and after it, " +
                 "from the same camera and frame size. Only time is measured: a node drawing a batch times " +
                 "every material of the batch together, so the shader of one material is measured in a scene " +
                 "drawing it alone, while a compute or fullscreen shader has a node of its own. Other " +

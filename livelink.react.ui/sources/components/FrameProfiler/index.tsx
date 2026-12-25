@@ -1,6 +1,6 @@
 //------------------------------------------------------------------------------
 import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
-import type { FrameProfileConsumer } from "@3dverse/livelink";
+import type { FrameProfile, FrameProfileConsumer } from "@3dverse/livelink";
 import { LivelinkContext } from "@3dverse/livelink-react";
 
 //------------------------------------------------------------------------------
@@ -8,20 +8,18 @@ import styles from "./style.module.css";
 import {
     buildFrameTimeline,
     costliestCpuScopes,
-    costliestNodes,
-    cpuFrameMs,
+    costliestGpuScopes,
     cpuIdleMs,
     gpuFrameMs,
     type CpuScopeCost,
     type FrameTimeline,
-    type NodeCost,
-    type ProfiledFrame,
+    type GpuScopeCost,
     type Span,
 } from "./timeline";
 
 //------------------------------------------------------------------------------
 const DEFAULT_HISTORY_LENGTH = 240;
-const COSTLIEST_NODE_COUNT = 10;
+const COSTLIEST_GPU_SCOPE_COUNT = 10;
 const COSTLIEST_CPU_SCOPE_COUNT = 10;
 const SUMMARY_PERIOD_MS = 250;
 
@@ -75,8 +73,16 @@ type Summary = {
     cpu_ms: number;
     gpu_ms: number;
     frame_count: number;
-    nodes: Array<NodeCost>;
+    gpu_scopes: Array<GpuScopeCost>;
     cpu_scopes: Array<CpuScopeCost>;
+};
+type Shown = {
+    frame_number: number;
+    frame_ms: number;
+    cpu_ms: number;
+    gpu_ms: number;
+    dropped_event_count: number;
+    gpu_times: FrameProfile["gpu_times"];
 };
 type Palette = { text: string; muted: string; line: string; accent: string; gpu: string; warning: string };
 
@@ -91,9 +97,21 @@ function median(values: Array<number>): number {
 }
 
 //------------------------------------------------------------------------------
-// The time the renderer's CPU worked on a frame: the frame without the wait for the GPU.
-function cpuBusyMs(frame: ProfiledFrame): number {
-    return cpuFrameMs(frame) - cpuIdleMs(frame);
+// The time the thread starting the frames worked on a frame: the frame without its waits.
+function cpuBusyMs(frame: FrameProfile): number {
+    return frame.duration - cpuIdleMs(frame);
+}
+
+//------------------------------------------------------------------------------
+function describe({ frame_number, frame_ms, cpu_ms, gpu_ms, dropped_event_count, gpu_times }: Shown): string {
+    const notes = [`${frame_number}: ${formatMs(frame_ms)}`, `CPU ${formatMs(cpu_ms)}`, `GPU ${formatMs(gpu_ms)}`];
+    if (gpu_times === "estimated") {
+        notes.push("GPU times estimated");
+    }
+    if (dropped_event_count > 0) {
+        notes.push(`${dropped_event_count} scopes not recorded`);
+    }
+    return notes.join(", ");
 }
 
 //------------------------------------------------------------------------------
@@ -104,12 +122,12 @@ function formatMs(ms: number): string {
 
 //------------------------------------------------------------------------------
 // The same name always gets the same colour, CPU and GPU apart.
-function colorOf({ track, name }: Span): string {
+function colorOf({ kind, name }: Pick<Span, "kind" | "name">): string {
     let hash = 0;
     for (let i = 0; i < name.length; i++) {
         hash = (hash * HASH_MULTIPLIER + name.charCodeAt(i)) >>> 0;
     }
-    const { saturation, lightness } = SPAN_COLORS[track];
+    const { saturation, lightness } = SPAN_COLORS[kind];
     return `hsl(${hash % HUE_COUNT} ${saturation}% ${lightness}%)`;
 }
 
@@ -171,7 +189,7 @@ function drawHistory({
     palette,
 }: {
     canvas: HTMLCanvasElement;
-    frames: Array<ProfiledFrame>;
+    frames: Array<FrameProfile>;
     capacity: number;
     selected: number | null;
     palette: Palette;
@@ -182,7 +200,7 @@ function drawHistory({
     }
     const { context, width, height } = prepared;
 
-    const cpu = frames.map(cpuFrameMs);
+    const cpu = frames.map(frame => frame.duration);
     const idle = frames.map(cpuIdleMs);
     const gpu = frames.map(gpuFrameMs);
     const top_ms = Math.max(FRAME_BUDGETS_MS[0], ...cpu, ...gpu) * HISTORY_HEADROOM;
@@ -229,11 +247,15 @@ function drawHistory({
 }
 
 //------------------------------------------------------------------------------
-function flameHeightOf({
-    cpu_row_count,
-    gpu_row_count,
-}: Pick<FrameTimeline, "cpu_row_count" | "gpu_row_count">): number {
-    return AXIS_HEIGHT + 2 * TRACK_LABEL_HEIGHT + (cpu_row_count + gpu_row_count) * ROW_HEIGHT;
+function flameHeightOf({ tracks }: Pick<FrameTimeline, "tracks">): number {
+    const row_count = tracks.reduce((sum, track) => sum + track.row_count, 0);
+    return AXIS_HEIGHT + tracks.length * TRACK_LABEL_HEIGHT + row_count * ROW_HEIGHT;
+}
+
+//------------------------------------------------------------------------------
+// Where a row is drawn: below the axis, the rows above it and the labels of the tracks down to its own.
+function rowTop({ row, track_index }: { row: number; track_index: number }): number {
+    return AXIS_HEIGHT + (track_index + 1) * TRACK_LABEL_HEIGHT + row * ROW_HEIGHT;
 }
 
 //------------------------------------------------------------------------------
@@ -273,11 +295,19 @@ function drawFlameChart({
         context.fillText(formatMs(tick * step_ms), x + SPAN_LABEL_PADDING, AXIS_HEIGHT / 2);
     }
 
-    const cpu_top = AXIS_HEIGHT + TRACK_LABEL_HEIGHT;
-    const gpu_top = cpu_top + timeline.cpu_row_count * ROW_HEIGHT + TRACK_LABEL_HEIGHT;
     context.fillStyle = palette.muted;
-    context.fillText("CPU", SPAN_LABEL_PADDING, cpu_top - TRACK_LABEL_HEIGHT / 2);
-    context.fillText("GPU", SPAN_LABEL_PADDING, gpu_top - TRACK_LABEL_HEIGHT / 2);
+    const track_of_row: Array<number> = [];
+    timeline.tracks.forEach(({ label, first_row, row_count }, track_index) => {
+        const top = rowTop({ row: first_row, track_index });
+        context.fillText(
+            fit({ context, text: label, width: width - 2 * SPAN_LABEL_PADDING }),
+            SPAN_LABEL_PADDING,
+            top - TRACK_LABEL_HEIGHT / 2,
+        );
+        for (let row = first_row; row < first_row + row_count; row++) {
+            track_of_row[row] = track_index;
+        }
+    });
 
     const drawn: Array<DrawnSpan> = [];
     for (const span of timeline.spans) {
@@ -287,7 +317,7 @@ function drawFlameChart({
             continue;
         }
         const span_width = Math.max(right - left, MIN_SPAN_WIDTH);
-        const y = (span.track === "cpu" ? cpu_top : gpu_top) + span.row * ROW_HEIGHT;
+        const y = rowTop({ row: span.row, track_index: track_of_row[span.row] });
 
         context.fillStyle = colorOf(span);
         context.globalAlpha = hovered === null || hovered === span ? 1 : DIMMED_SPAN_ALPHA;
@@ -309,15 +339,16 @@ function drawFlameChart({
 //------------------------------------------------------------------------------
 /**
  * A profiler of the frames the renderer renders: a history of the frame times, a flame chart of a
- * frame, the renderer's CPU scopes above its GPU command buffers, render graphs and nodes, and the
- * costliest render graph nodes and CPU scopes of that frame.
+ * frame, the scopes of the renderer's threads above those of its GPU, and the costliest GPU and CPU
+ * scopes of that frame.
  *
  * Click a frame of the history to inspect it, which pauses the profiler. In the flame chart, the
  * wheel zooms, dragging pans and a double click shows the whole frame again.
  *
- * The GPU's times are on another clock than the CPU's: they are placed so that the GPU's work ends
- * when the renderer read its results. The renderer profiles every client's frames: the command
- * buffers and the graphs of the session's other clients show as well.
+ * A frame runs up to the start of the next one. A renderer that cannot place the GPU's times on the
+ * clock of its threads takes the GPU's work to end when it read its results, which the profiler
+ * tells. The renderer profiles every client's frames: the work it does for the session's other
+ * clients shows as well.
  *
  * The profiler takes the frame profile consumer of the Livelink instance while it is mounted, and
  * the renderer measures its frames meanwhile.
@@ -354,7 +385,7 @@ export const FrameProfiler = ({
     const history_canvas_ref = useRef<HTMLCanvasElement>(null);
     const flame_canvas_ref = useRef<HTMLCanvasElement>(null);
 
-    const frames_ref = useRef<Array<ProfiledFrame>>([]);
+    const frames_ref = useRef<Array<FrameProfile>>([]);
     const selected_ref = useRef<number | null>(null);
     const view_ref = useRef<View | null>(null);
     const timeline_ref = useRef<FrameTimeline | null>(null);
@@ -367,9 +398,9 @@ export const FrameProfiler = ({
     const [isPaused, setIsPaused] = useState(false);
     const [isMinified, setIsMinified] = useState(defaultMinified);
     const [isZoomed, setIsZoomed] = useState(false);
-    const [flameHeight, setFlameHeight] = useState(flameHeightOf({ cpu_row_count: 1, gpu_row_count: 1 }));
+    const [flameHeight, setFlameHeight] = useState(flameHeightOf({ tracks: [] }));
     const [summary, setSummary] = useState<Summary | null>(null);
-    const [shown, setShown] = useState<{ frame_ms: number; cpu_ms: number; gpu_ms: number } | null>(null);
+    const [shown, setShown] = useState<Shown | null>(null);
     const [hover, setHover] = useState<Hover | null>(null);
 
     // Where the person put a floating profiler. Until they move or resize it, it is where its
@@ -401,16 +432,12 @@ export const FrameProfiler = ({
             return;
         }
 
-        let layout: ProfiledFrame["layout"] | null = null;
         const consumer: FrameProfileConsumer = {
-            consumeFrameProfileLayout: ({ layout: new_layout }) => {
-                layout = new_layout;
-            },
-            consumeFrameProfileSample: ({ sample }) => {
-                if (layout === null || is_paused_ref.current) {
+            consumeFrameProfile: ({ profile }) => {
+                if (is_paused_ref.current) {
                     return;
                 }
-                frames_ref.current.push({ layout, sample });
+                frames_ref.current.push(profile);
                 if (frames_ref.current.length > historyLength) {
                     frames_ref.current.shift();
                 }
@@ -488,16 +515,21 @@ export const FrameProfiler = ({
             }
             const frame = frames[selected_ref.current ?? frames.length - 1];
             setSummary({
-                frame_ms: median(frames.map(cpuFrameMs)),
+                frame_ms: median(frames.map(({ duration }) => duration)),
                 cpu_ms: median(frames.map(cpuBusyMs)),
                 gpu_ms: median(frames.map(gpuFrameMs)),
                 frame_count: frames.length,
-                nodes: costliestNodes({ frames: [frame], count: COSTLIEST_NODE_COUNT }),
+                gpu_scopes: costliestGpuScopes({ frames: [frame], count: COSTLIEST_GPU_SCOPE_COUNT }),
                 cpu_scopes: costliestCpuScopes({ frames: [frame], count: COSTLIEST_CPU_SCOPE_COUNT }),
             });
-            setShown(
-                frame ? { frame_ms: cpuFrameMs(frame), cpu_ms: cpuBusyMs(frame), gpu_ms: gpuFrameMs(frame) } : null,
-            );
+            setShown({
+                frame_number: frame.frame_number,
+                frame_ms: frame.duration,
+                cpu_ms: cpuBusyMs(frame),
+                gpu_ms: gpuFrameMs(frame),
+                dropped_event_count: frame.dropped_event_count,
+                gpu_times: frame.gpu_times,
+            });
         };
         const interval = setInterval(refresh, SUMMARY_PERIOD_MS);
         return () => clearInterval(interval);
@@ -724,8 +756,7 @@ export const FrameProfiler = ({
             <div className={`${styles.body} ${isMinified ? styles.hidden : ""}`}>
                 <p className={styles.note}>
                     {isPaused ? "Frame inspected" : "Last frame"}
-                    {shown &&
-                        `: ${formatMs(shown.frame_ms)}, CPU ${formatMs(shown.cpu_ms)}, GPU ${formatMs(shown.gpu_ms)}`}
+                    {shown && ` ${describe(shown)}`}
                 </p>
 
                 <div className={styles.flame}>
@@ -755,31 +786,33 @@ export const FrameProfiler = ({
 
                 {summary && (
                     <div className={styles.tables}>
-                        <table className={styles.table}>
+                        <table className={`${styles.table} ${styles.gpuTable}`}>
                             <thead>
                                 <tr>
-                                    <th>Costliest GPU nodes</th>
-                                    <th>Graph</th>
+                                    <th>GPU scopes</th>
+                                    <th className={styles.context}>In</th>
                                     <th className={styles.number}>Time</th>
-                                    <th className={styles.number}>Draw calls</th>
+                                    <th className={styles.number}>Draws</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                {summary.nodes.map(({ key, graph, node, median_ms, draw_call_count }) => (
-                                    <tr key={key}>
-                                        <td>{node}</td>
-                                        <td className={styles.note}>{graph}</td>
+                                {summary.gpu_scopes.map(({ key, scope, parent, median_ms, draw_call_count }) => (
+                                    <tr key={key} style={shareOf(median_ms, summary.gpu_scopes[0].median_ms)}>
+                                        <NameCell kind="gpu" name={scope} />
+                                        <td className={styles.context} title={parent}>
+                                            {parent}
+                                        </td>
                                         <td className={styles.number}>{formatMs(median_ms)}</td>
                                         <td className={styles.number}>{draw_call_count}</td>
                                     </tr>
                                 ))}
                             </tbody>
                         </table>
-                        <table className={styles.table}>
+                        <table className={`${styles.table} ${styles.cpuTable}`}>
                             <thead>
                                 <tr>
-                                    <th>Costliest CPU scopes</th>
-                                    <th>In</th>
+                                    <th>CPU scopes</th>
+                                    <th className={styles.context}>In</th>
                                     <th className={styles.number}>Self</th>
                                     <th className={styles.number}>Total</th>
                                     <th className={styles.number}>Runs</th>
@@ -788,9 +821,14 @@ export const FrameProfiler = ({
                             <tbody>
                                 {summary.cpu_scopes.map(
                                     ({ key, scope, parent, self_median_ms, total_median_ms, run_count }) => (
-                                        <tr key={key}>
-                                            <td>{scope}</td>
-                                            <td className={styles.note}>{parent}</td>
+                                        <tr
+                                            key={key}
+                                            style={shareOf(self_median_ms, summary.cpu_scopes[0].self_median_ms)}
+                                        >
+                                            <NameCell kind="cpu" name={scope} />
+                                            <td className={styles.context} title={parent}>
+                                                {parent}
+                                            </td>
                                             <td className={styles.number}>{formatMs(self_median_ms)}</td>
                                             <td className={styles.number}>{formatMs(total_median_ms)}</td>
                                             <td className={styles.number}>{run_count}</td>
@@ -813,6 +851,23 @@ export const FrameProfiler = ({
         </div>
     );
 };
+
+//------------------------------------------------------------------------------
+// What a row takes of the costliest one, for the bar drawn behind it.
+function shareOf(ms: number, top_ms: number): React.CSSProperties {
+    return { "--share": top_ms > 0 ? ms / top_ms : 0 } as React.CSSProperties;
+}
+
+//------------------------------------------------------------------------------
+// A name with the colour it has in the flame chart.
+function NameCell({ kind, name }: Pick<Span, "kind" | "name">) {
+    return (
+        <td className={styles.name} title={name}>
+            <span className={styles.swatch} style={{ backgroundColor: colorOf({ kind, name }) }} />
+            {name}
+        </td>
+    );
+}
 
 //------------------------------------------------------------------------------
 function Figure({ label, value, className }: { label: string; value: string; className: string }) {

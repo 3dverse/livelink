@@ -1,3 +1,7 @@
+import { logger } from "../logger";
+
+const UNBALANCED_PARENTHESES = "Unbalanced parentheses in the filter";
+
 /**
  *
  */
@@ -64,7 +68,9 @@ export function compute_rpn(filter_value: string): string {
                     while (operators.length > 0 && operators[operators.length - 1] !== "(") {
                         output.push(operators.pop()!);
                     }
-                    console.assert(operators[operators.length - 1] === "(");
+                    if (operators[operators.length - 1] !== "(") {
+                        logger.error(UNBALANCED_PARENTHESES);
+                    }
                     operators.pop();
                 }
                 break;
@@ -78,7 +84,9 @@ export function compute_rpn(filter_value: string): string {
 
     while (operators.length !== 0) {
         const op = operators.pop()!;
-        console.assert(op !== "(");
+        if (op === "(") {
+            logger.error(UNBALANCED_PARENTHESES);
+        }
         output.push(op);
     }
 

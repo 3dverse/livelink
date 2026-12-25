@@ -196,22 +196,69 @@
 
 .table {
     width: 100%;
+    table-layout: fixed;
     border-collapse: collapse;
 
     & th {
+        padding-bottom: var(--3dverse-spacing-1);
+
+        border-bottom: 1px solid var(--3dverse-color-border-tertiary-alpha);
         color: var(--3dverse-color-content-tertiary);
+        font-size: var(--3dverse-font-size-3xs);
         font-weight: normal;
+        letter-spacing: 0.05em;
         text-align: left;
+        text-transform: uppercase;
+    }
+
+    /* The table's title. */
+    & th:first-child {
+        color: var(--3dverse-color-content-primary);
+        font-weight: 600;
     }
 
     & th,
     & td {
-        padding: 1px var(--3dverse-spacing-2) 1px 0;
-        overflow-wrap: anywhere;
+        padding: 2px var(--3dverse-spacing-2);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* A bar behind each row: what it takes of the costliest one. */
+    & tbody tr {
+        background-image: linear-gradient(
+            to right,
+            var(--bar-color) calc(var(--share) * 100%),
+            transparent calc(var(--share) * 100%)
+        );
+        border-bottom: 1px solid var(--3dverse-color-border-tertiary-alpha);
+
+        &:hover {
+            background-color: color-mix(in srgb, var(--3dverse-color-content-primary) 8%, transparent);
+        }
+    }
+
+    & .context {
+        width: 28%;
+        color: var(--3dverse-color-content-tertiary);
     }
 
     & .number {
+        width: 5.5rem;
         text-align: right;
-        white-space: nowrap;
     }
+
+    & .name .swatch {
+        display: inline-block;
+        margin-right: var(--3dverse-spacing-2);
+    }
+}
+
+.gpuTable {
+    --bar-color: color-mix(in srgb, var(--3dverse-color-positive) 22%, transparent);
+}
+
+.cpuTable {
+    --bar-color: color-mix(in srgb, var(--3dverse-color-accent) 22%, transparent);
 }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Rect } from "../../../sources/rendering/surfaces/Rect";
 import { RelativeRect } from "../../../sources/rendering/surfaces/RelativeRect";
+import { logger } from "../../../sources/logger";
 
 // ---------------------------------------------------------------------------
 
@@ -35,64 +36,64 @@ describe("Rect construction", () => {
 // ---------------------------------------------------------------------------
 
 describe("Rect validation", () => {
-    beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
+    beforeEach(() => vi.spyOn(logger, "error").mockImplementation(() => {}));
     afterEach(() => vi.restoreAllMocks());
 
     it("logs error when neither right nor width is provided", () => {
         new Rect({ height: 50 });
-        expect(console.error).toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalled();
     });
 
     it("logs error when neither bottom nor height is provided", () => {
         new Rect({ width: 100 });
-        expect(console.error).toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalled();
     });
 
     it("logs error for negative left", () => {
         new Rect({ left: -1, width: 100, height: 50 });
-        expect(console.error).toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalled();
     });
 
     it("logs error for negative top", () => {
         new Rect({ top: -1, width: 100, height: 50 });
-        expect(console.error).toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalled();
     });
 
     it("logs error for negative width", () => {
         new Rect({ width: -10, height: 50 });
-        expect(console.error).toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalled();
     });
 
     it("logs error when left >= right", () => {
         new Rect({ left: 100, right: 50, height: 50 });
-        expect(console.error).toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalled();
     });
 
     it("logs error when top >= bottom", () => {
         new Rect({ top: 100, bottom: 50, width: 50 });
-        expect(console.error).toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalled();
     });
 
     it("logs error when left + width is inconsistent with right", () => {
         new Rect({ left: 10, right: 100, width: 50, height: 50 });
-        expect(console.error).toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalled();
     });
 
     it("logs error when top + height is inconsistent with bottom", () => {
         new Rect({ top: 10, bottom: 100, width: 50, height: 50 });
-        expect(console.error).toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalled();
     });
 
     it("does not log error for a valid rect", () => {
         new Rect({ left: 10, top: 10, width: 100, height: 50 });
-        expect(console.error).not.toHaveBeenCalled();
+        expect(logger.error).not.toHaveBeenCalled();
     });
 });
 
 // ---------------------------------------------------------------------------
 
 describe("RelativeRect", () => {
-    beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
+    beforeEach(() => vi.spyOn(logger, "error").mockImplementation(() => {}));
     afterEach(() => vi.restoreAllMocks());
 
     it("default covers the full [0,1] x [0,1] area", () => {
@@ -113,11 +114,11 @@ describe("RelativeRect", () => {
 
     it("accepts valid relative values without logging an error", () => {
         new RelativeRect({ left: 0.1, top: 0.2, width: 0.5, height: 0.4 });
-        expect(console.error).not.toHaveBeenCalled();
+        expect(logger.error).not.toHaveBeenCalled();
     });
 
     it("logs error when a value exceeds the [0,1] range", () => {
         new RelativeRect({ left: 0, top: 0, width: 1.5, height: 1 });
-        expect(console.error).toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalled();
     });
 });

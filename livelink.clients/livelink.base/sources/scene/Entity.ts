@@ -66,17 +66,17 @@ export class Entity extends EntityComponents {
     /**
      *
      */
-    readonly #dirty_components = new Set<ComponentName>();
+    #dirty_components: Set<ComponentName> | null = null;
 
     /**
      *
      */
-    readonly #deleted_components = new Set<ComponentName>();
+    #deleted_components: Set<ComponentName> | null = null;
 
     /**
-     * The listeners of the entity's script events.
+     * The listeners of the entity's script events, once it has some.
      */
-    readonly #script_events = new EntityScriptEvents();
+    #script_events: EntityScriptEvents | null = null;
 
     /**
      * @deprecated
@@ -94,9 +94,9 @@ export class Entity extends EntityComponents {
     #parent: Entity | null = null;
 
     /**
-     * The children met so far: all of them once {@link _are_children_read}.
+     * The children met so far, if any: all of them once {@link _are_children_read}.
      */
-    #children = new Set<Entity>();
+    #children: Set<Entity> | null = null;
 
     /**
      * @internal
@@ -211,14 +211,14 @@ export class Entity extends EntityComponents {
      * @internal
      */
     get _dirty_components(): Array<ComponentName> {
-        return Array.from(this.#dirty_components);
+        return this.#dirty_components === null ? [] : Array.from(this.#dirty_components);
     }
 
     /**
      * @internal
      */
     get _deleted_components(): Array<ComponentName> {
-        return Array.from(this.#deleted_components);
+        return this.#deleted_components === null ? [] : Array.from(this.#deleted_components);
     }
 
     /**
@@ -332,6 +332,7 @@ export class Entity extends EntityComponents {
         onReceived?: (evt: ScriptEventReceived) => void;
         onEmitted?: (evt: ScriptEventEmitted) => void;
     }): void {
+        this.#script_events ??= new EntityScriptEvents();
         this.#script_events.addListener({ event_map_id, event_name, onReceived, onEmitted });
     }
 
@@ -355,7 +356,7 @@ export class Entity extends EntityComponents {
         onReceived?: (evt: ScriptEventReceived) => void;
         onEmitted?: (evt: ScriptEventEmitted) => void;
     }): void {
-        this.#script_events.removeListener({ event_map_id, event_name, onReceived, onEmitted });
+        this.#script_events?.removeListener({ event_map_id, event_name, onReceived, onEmitted });
     }
 
     /**
@@ -553,14 +554,16 @@ export class Entity extends EntityComponents {
         this.#transform.refreshRotationShadow();
         this.#transform.invalidate();
 
-        this._dispatchEvent(
-            new EntityUpdatedEvent({
-                emitter,
-                updated_components: ["local_transform"],
-                deleted_components: [],
-                new_components: [],
-            }),
-        );
+        if (this._is_listened) {
+            this._dispatchEvent(
+                new EntityUpdatedEvent({
+                    emitter,
+                    updated_components: ["local_transform"],
+                    deleted_components: [],
+                    new_components: [],
+                }),
+            );
+        }
     }
 
     /**
@@ -592,6 +595,7 @@ export class Entity extends EntityComponents {
         }
         this.#parent = parent;
         if (parent !== null) {
+            parent.#children ??= new Set();
             parent.#children.add(this);
         }
         this.#transform.invalidate();
@@ -604,7 +608,7 @@ export class Entity extends EntityComponents {
      */
     _leaveParent(): void {
         if (this.#parent !== null) {
-            this.#parent.#children.delete(this);
+            this.#parent.#children?.delete(this);
         }
     }
 
@@ -612,7 +616,7 @@ export class Entity extends EntityComponents {
      * @internal
      */
     get _children(): Array<Entity> {
-        return [...this.#children];
+        return this.#children === null ? [] : [...this.#children];
     }
 
     /**
@@ -623,7 +627,7 @@ export class Entity extends EntityComponents {
     _onChildrenRead({ children }: { children: Array<Entity> }): void {
         // One moved away while they were read still is in the answer.
         const still_there = children.filter(child => child.parent === this);
-        this.#children = new Set([...still_there, ...this.#children]);
+        this.#children = new Set([...still_there, ...(this.#children ?? [])]);
         this._are_children_read = true;
     }
 
@@ -635,8 +639,10 @@ export class Entity extends EntityComponents {
     _collectBranch(): Array<Entity> {
         const branch: Array<Entity> = [this];
         for (const entity of branch) {
-            for (const child of entity.#children) {
-                branch.push(child);
+            if (entity.#children !== null) {
+                for (const child of entity.#children) {
+                    branch.push(child);
+                }
             }
         }
         return branch;
@@ -680,7 +686,7 @@ export class Entity extends EntityComponents {
         this.#applyComponents({ components, deleted_components });
         this.#checkReferencedScene({ emitter: emitter ?? null });
 
-        if (dispatch_event) {
+        if (dispatch_event && this._is_listened) {
             this._dispatchEvent(
                 new EntityUpdatedEvent({
                     emitter: this.#scene._resolveEmitter(emitter),
@@ -753,9 +759,13 @@ export class Entity extends EntityComponents {
             // transform-proxy writes.
             this.#transform.refreshRotationShadow();
         }
+        this.#dirty_components ??= new Set();
         this.#dirty_components.add(component_name);
         this.#scene._entity_registry._addDirtyEntity({ entity: this });
         this.#checkReferencedScene({ emitter: null });
+        if (!this._is_listened) {
+            return;
+        }
         if (is_new === undefined) {
             is_new = this._unsafeGetComponentValue({ component_name }) === undefined;
         }
@@ -773,9 +783,13 @@ export class Entity extends EntityComponents {
      * @internal
      */
     _markComponentAsDeleted({ component_name }: { component_name: ComponentName }): void {
+        this.#deleted_components ??= new Set();
         this.#deleted_components.add(component_name);
         this.#scene._entity_registry._addDirtyEntity({ entity: this });
         this.#checkReferencedScene({ emitter: null });
+        if (!this._is_listened) {
+            return;
+        }
         this._dispatchEvent(
             new EntityUpdatedEvent({
                 emitter: null,
@@ -790,8 +804,8 @@ export class Entity extends EntityComponents {
      * @internal
      */
     _clearDirtyState(): void {
-        this.#dirty_components.clear();
-        this.#deleted_components.clear();
+        this.#dirty_components?.clear();
+        this.#deleted_components?.clear();
     }
 
     /**
@@ -819,7 +833,9 @@ export class Entity extends EntityComponents {
             entity.#is_visible = is_visible;
         }
         for (const entity of changed) {
-            entity._dispatchEvent(new EntityVisibilityChangedEvent({ is_visible, change_source }));
+            if (entity._is_listened) {
+                entity._dispatchEvent(new EntityVisibilityChangedEvent({ is_visible, change_source }));
+            }
         }
     }
 
@@ -835,7 +851,7 @@ export class Entity extends EntityComponents {
         target_rtids: Array<RTID>;
         data_object: ScriptDataObject;
     }): void {
-        this.#script_events.dispatchEmitted(
+        this.#script_events?.dispatchEmitted(
             new ScriptEventEmitted({
                 scene: this.#scene,
                 event_name,
@@ -854,7 +870,7 @@ export class Entity extends EntityComponents {
     }: {
         script_event_received_event: ScriptEventReceived;
     }): void {
-        this.#script_events.dispatchReceived(script_event_received_event);
+        this.#script_events?.dispatchReceived(script_event_received_event);
     }
 
     /**

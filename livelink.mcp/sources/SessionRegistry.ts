@@ -5,11 +5,11 @@ import type { CapturedFrame, Entity, Livelink, UUID, Vec2u16, Vec3 } from "@3dve
 import { ClientFrame, type FrameRequest } from "./ClientFrame";
 import type { Connector } from "./connector";
 import { DeadlineError, withDeadline } from "./deadline";
-import { ClientFrameProfiler, type FrameProfile } from "./FrameProfiler";
+import { ClientFrameProfiler, type ProfileStatistics } from "./FrameProfiler";
 
 /**
- * The captures a profile makes at most for each frame it is to measure: a layout replaced while
- * measuring drops the frames measured so far.
+ * The captures a profile makes at most for each frame it is to measure: the renderer measures a
+ * frame without its GPU's work when it reads none in time.
  */
 const MAX_CAPTURES_PER_PROFILED_FRAME = 2;
 
@@ -73,7 +73,7 @@ export type Capture = { frame: CapturedFrame; camera_entity: Entity; assets_load
  * What the renderer spent on the frames of the client, and whether the scene's assets had finished
  * loading.
  */
-export type ProfiledFrames = FrameProfile & { assets_loaded: boolean };
+export type ProfiledFrames = ProfileStatistics & { assets_loaded: boolean };
 
 /**
  * What a pixel of the images shows: the entity hit, null for one this client does not know, and
@@ -260,7 +260,7 @@ export class SessionRegistry {
             record.livelink.setFrameProfileConsumer({ frame_profile_consumer: profiler });
             const max_capture_count = wanted_frame_count * MAX_CAPTURES_PER_PROFILED_FRAME;
             while (profiler.frame_count < wanted_frame_count && capture_count < max_capture_count) {
-                if (capture_count >= CAPTURES_WITHOUT_PROFILE && !profiler.has_received_layout) {
+                if (capture_count >= CAPTURES_WITHOUT_PROFILE && !profiler.has_received_frame) {
                     throw new Error(
                         "The renderer sent no frame profile: the renderer, or the gateway it is reached " +
                             "through, may be too old to profile frames.",

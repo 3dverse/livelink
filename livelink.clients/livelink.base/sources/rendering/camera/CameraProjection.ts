@@ -9,6 +9,7 @@ import type { Entity } from "../../scene/Entity";
 import type { FrameCameraTransform } from "../streaming/FrameCameraTransform";
 import type { EntityUpdatedEvent } from "../../scene/EntityEvents";
 import { quaternionToEuler } from "../../maths";
+import { logger } from "../../logger";
 
 /**
  * A ray in 3D space.
@@ -395,7 +396,7 @@ export class CameraProjection<
 
         const result = mat4.invert(this.#view_from_world_matrix, frame_camera_transform.world_from_view_matrix);
         if (!result) {
-            console.warn(
+            logger.warn(
                 "Failed to invert world_from_view_matrix from frame_camera_transform, using identity matrix instead",
                 frame_camera_transform,
             );
