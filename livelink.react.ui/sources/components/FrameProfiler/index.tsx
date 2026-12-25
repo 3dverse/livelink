@@ -35,6 +35,7 @@ const HISTORY_HEADROOM = 1.1;
 
 const AXIS_HEIGHT = 18;
 const TRACK_LABEL_HEIGHT = 16;
+const TRACK_GAP = 12;
 const ROW_HEIGHT = 18;
 const ROW_GAP = 1;
 const MIN_SPAN_WIDTH = 1;
@@ -249,13 +250,15 @@ function drawHistory({
 //------------------------------------------------------------------------------
 function flameHeightOf({ tracks }: Pick<FrameTimeline, "tracks">): number {
     const row_count = tracks.reduce((sum, track) => sum + track.row_count, 0);
-    return AXIS_HEIGHT + tracks.length * TRACK_LABEL_HEIGHT + row_count * ROW_HEIGHT;
+    const gap_count = Math.max(tracks.length - 1, 0);
+    return AXIS_HEIGHT + gap_count * TRACK_GAP + tracks.length * TRACK_LABEL_HEIGHT + row_count * ROW_HEIGHT;
 }
 
 //------------------------------------------------------------------------------
-// Where a row is drawn: below the axis, the rows above it and the labels of the tracks down to its own.
+// Where a row is drawn: below the axis, the rows above it, the labels of the tracks down to its own and
+// the gaps between them.
 function rowTop({ row, track_index }: { row: number; track_index: number }): number {
-    return AXIS_HEIGHT + (track_index + 1) * TRACK_LABEL_HEIGHT + row * ROW_HEIGHT;
+    return AXIS_HEIGHT + track_index * TRACK_GAP + (track_index + 1) * TRACK_LABEL_HEIGHT + row * ROW_HEIGHT;
 }
 
 //------------------------------------------------------------------------------
@@ -299,6 +302,13 @@ function drawFlameChart({
     const track_of_row: Array<number> = [];
     timeline.tracks.forEach(({ label, first_row, row_count }, track_index) => {
         const top = rowTop({ row: first_row, track_index });
+        if (track_index > 0) {
+            const y = Math.round(top - TRACK_LABEL_HEIGHT - TRACK_GAP / 2) + 0.5;
+            context.beginPath();
+            context.moveTo(0, y);
+            context.lineTo(width, y);
+            context.stroke();
+        }
         context.fillText(
             fit({ context, text: label, width: width - 2 * SPAN_LABEL_PADDING }),
             SPAN_LABEL_PADDING,
