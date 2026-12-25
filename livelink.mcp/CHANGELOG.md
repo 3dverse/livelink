@@ -1,5 +1,11 @@
 # @3dverse/livelink-mcp
 
+## 0.1.7
+
+### Patch Changes
+
+- feat: read the frame profile one whole frame at a time
+
 ## 0.1.6
 
 ### Patch Changes

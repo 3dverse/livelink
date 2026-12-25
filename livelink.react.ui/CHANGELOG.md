@@ -1,5 +1,17 @@
 # @3dverse/livelink-react-ui
 
+## 0.3.34
+
+### Patch Changes
+
+- feat(livelink.react.ui): make the frame profiler's tables easier to read
+- fix(livelink.react.ui): leave the pacing out of the frame profiler's CPU time
+- feat: read the frame profile one whole frame at a time
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @3dverse/livelink@0.10.2
+
 ## 0.3.33
 
 ### Patch Changes
