@@ -1,5 +1,15 @@
 # @3dverse/livelink
 
+## 0.10.3
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
+  - feat: identify the nodes of a frame profile by their index
+
+- feat: identify the nodes of a frame profile by their index
+
 ## 0.10.2
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # @3dverse/livelink-react-ui
 
+## 0.3.35
+
+### Patch Changes
+
+- fix: separate the frame profiler's tracks
+- feat: identify the nodes of a frame profile by their index
+- Updated dependencies
+- Updated dependencies
+  - @3dverse/livelink@0.10.3
+
 ## 0.3.34
 
 ### Patch Changes

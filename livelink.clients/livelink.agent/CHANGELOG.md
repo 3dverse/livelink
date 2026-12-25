@@ -1,5 +1,15 @@
 # @3dverse/livelink-agent
 
+## 0.6.9
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
+  - feat: identify the nodes of a frame profile by their index
+
+- feat: identify the nodes of a frame profile by their index
+
 ## 0.6.8
 
 ### Patch Changes
