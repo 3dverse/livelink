@@ -4,9 +4,8 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 import type {
+    FrameProfile,
     FrameProfileConsumer,
-    FrameProfileLayout,
-    FrameProfileSample,
     FrameViewport,
     ImageFrameConsumer,
     Livelink,
@@ -222,36 +221,25 @@ export class FakeLivelink {
         );
     });
 
-    // The renderer's profile: the layouts it sends, each from a frame on, and the sample of a frame.
-    // It sends them while there is a consumer, a layout first.
-    profile: {
-        layouts: Array<{ from_frame: number; layout: FrameProfileLayout }>;
-        sampleOf: (frame_counter: number) => FrameProfileSample | null;
-    } | null = null;
+    // The renderer's profile of a frame, which it sends while there is a consumer.
+    profileOf: ((frame_counter: number) => FrameProfile | null) | null = null;
     profile_consumer: FrameProfileConsumer | null = null;
     readonly profile_consumers: Array<FrameProfileConsumer | null> = [];
-    #layout_sent: FrameProfileLayout | null = null;
 
     setFrameProfileConsumer = vi.fn(
         ({ frame_profile_consumer }: { frame_profile_consumer: FrameProfileConsumer | null }): void => {
             this.profile_consumers.push(frame_profile_consumer);
             this.profile_consumer = frame_profile_consumer;
-            this.#layout_sent = null;
         },
     );
 
     #sendProfile({ frame_counter }: { frame_counter: number }): void {
-        if (!this.profile || !this.profile_consumer) {
+        if (!this.profileOf || !this.profile_consumer) {
             return;
         }
-        const layout = this.profile.layouts.filter(({ from_frame }) => from_frame <= frame_counter).at(-1)?.layout;
-        if (layout && layout !== this.#layout_sent) {
-            this.#layout_sent = layout;
-            this.profile_consumer.consumeFrameProfileLayout({ layout });
-        }
-        const sample = this.profile.sampleOf(frame_counter);
-        if (sample) {
-            this.profile_consumer.consumeFrameProfileSample({ sample });
+        const profile = this.profileOf(frame_counter);
+        if (profile) {
+            this.profile_consumer.consumeFrameProfile({ profile });
         }
     }
 

@@ -1,17 +1,27 @@
 //------------------------------------------------------------------------------
-import type { FrameProfileConsumer, FrameProfileLayout, FrameProfileSample, UUID } from "@3dverse/livelink-agent";
+import type {
+    FrameProfile,
+    FrameProfileConsumer,
+    FrameProfileLane,
+    FrameProfileScope,
+    UUID,
+} from "@3dverse/livelink-agent";
 
 /**
- * The scope of a command buffer its render graphs run in.
+ * What the renderer ends the name of a client's encoder thread with.
  */
-const GRAPHS_SCOPE = "graphs";
-
-const NS_PER_MS = 1e6;
+const ENCODER_LANE_SUFFIX = "'s Encoder";
 
 /**
  * The decimals kept of a time in milliseconds: down to the renderer's tick of 100 nanoseconds.
  */
 const MS_DECIMALS = 4;
+
+/**
+ * Half the renderer's tick, in milliseconds: what two times that are the same tick may differ by
+ * once converted.
+ */
+const TIME_TOLERANCE_MS = 0.00005;
 
 /**
  * The time something took over the frames measured, in milliseconds.
@@ -22,10 +32,6 @@ export type DurationStatistics = { median_ms: number; min_ms: number; max_ms: nu
  * A scope over the frames measured.
  */
 export type ScopeProfile = DurationStatistics & {
-    /**
-     * The index of the scope in its list, which tells apart scopes of the same name.
-     */
-    index: number;
     name: string;
 
     /**
@@ -35,18 +41,29 @@ export type ScopeProfile = DurationStatistics & {
 };
 
 /**
- * A node of a render graph over the frames measured, with the medians of what it drew.
+ * A scope of the GPU's work for the client over the frames measured, with the medians of what it
+ * drew itself and the scopes running in it: a render graph holds its nodes. Scopes of the same
+ * name are apart, in the order they ran.
  */
-export type NodeProfile = ScopeProfile & { draw_call_count: number; instance_count: number };
+export type GpuScopeProfile = ScopeProfile & {
+    draw_call_count: number;
+    instance_count: number;
+    scopes: Array<GpuScopeProfile>;
+};
 
 /**
- * A CPU scope of the renderer over the frames measured.
+ * A scope of a thread of the renderer over the frames measured, its runs of a frame added.
  */
 export type CpuScopeProfile = ScopeProfile & {
     /**
-     * The index of the scope this one runs in, null for the frame.
+     * The thread the scope ran on.
      */
-    parent: number | null;
+    lane: string;
+
+    /**
+     * The scope this one runs in, null when it runs in none.
+     */
+    parent: string | null;
 
     /**
      * The median of the times the scope ran in a frame.
@@ -55,76 +72,71 @@ export type CpuScopeProfile = ScopeProfile & {
 };
 
 /**
- * A render graph of the client over the frames measured.
- */
-export type GraphProfile = {
-    name: string;
-    render_graph_id: UUID;
-    view_index: number;
-
-    /**
-     * The time of its nodes added, per frame.
-     */
-    total: DurationStatistics;
-
-    /**
-     * The nodes that ran, in the order of the graph.
-     */
-    nodes: Array<NodeProfile>;
-};
-
-/**
  * What the renderer spent on the frames of a client.
  */
-export type FrameProfile = {
+export type ProfileStatistics = {
     /**
      * The number of frames measured.
      */
     frame_count: number;
 
     /**
-     * The client's render graphs, on the GPU.
+     * How the renderer places the GPU's times among the others: `calibrated` on the clock of its
+     * threads, `estimated` taking the GPU's work to end when it read its results.
      */
-    graphs: Array<GraphProfile>;
+    gpu_times: FrameProfile["gpu_times"];
 
     /**
-     * The scopes of the client's command buffer, on the GPU: its graphs, then what follows them.
+     * The whole frames, each up to the start of the next one.
      */
-    command_buffer_scopes: Array<ScopeProfile>;
+    frame: DurationStatistics;
 
     /**
-     * The renderer's CPU scopes, the first being the whole frame.
+     * The GPU's work for the client.
+     */
+    gpu: DurationStatistics;
+
+    /**
+     * What that work is made of: the client's render graphs with their nodes, then what follows
+     * them.
+     */
+    gpu_scopes: Array<GpuScopeProfile>;
+
+    /**
+     * The scopes of the thread encoding and sending the client's frames.
+     */
+    encoder_scopes: Array<CpuScopeProfile>;
+
+    /**
+     * The scopes of the renderer's other threads, the one starting the frames first.
      */
     cpu_scopes: Array<CpuScopeProfile>;
 };
 
-type GpuBlock<Key extends "gpu_command_buffers" | "gpu_graphs"> = FrameProfileSample[Key][number];
-
 /**
- * A frame the renderer rendered for the client.
+ * A frame the renderer rendered for the client, with the scope of the GPU's work for it.
  */
-type ClientSample = {
-    sample: FrameProfileSample;
-    command_buffer: GpuBlock<"gpu_command_buffers">;
-    graphs: Array<GpuBlock<"gpu_graphs">>;
-};
+type ClientFrame = { profile: FrameProfile; gpu_lane: FrameProfileLane; gpu_scope: number };
+
+type ScopeIdentity = { name: string; lane: string; parent: string | null; parent_key: string | null };
+type ScopeRun = { ms: number; run_count: number; draw_call_count: number; instance_count: number };
+
+const NO_DURATION: DurationStatistics = { median_ms: 0, min_ms: 0, max_ms: 0 };
 
 /**
  * Keeps, of the profile of every frame the renderer renders, the frames it rendered for a client,
  * and tells what it spent on them.
  *
  * The renderer profiles every client's frames, and renders one for a client capturing images only
- * when a capture asks: the frames of the client are those its command buffer ran in. Its graphs
- * are those starting while the command buffer runs its graphs, which the profile does not tell
- * otherwise.
+ * when a capture asks: the frames of the client are those holding the GPU's work for it, a scope
+ * the renderer names after the client and ends with its id.
  */
 export class ClientFrameProfiler implements FrameProfileConsumer {
     readonly #client_id: UUID;
 
-    #layout: FrameProfileLayout | null = null;
-    #samples: Array<ClientSample> = [];
-    #has_received_layout = false;
-    #onSample: (() => void) | null = null;
+    #frames: Array<ClientFrame> = [];
+    #has_received_frame = false;
+    #onFrame: (() => void) | null = null;
 
     constructor({ client_id }: { client_id: UUID }) {
         this.#client_id = client_id;
@@ -134,57 +146,30 @@ export class ClientFrameProfiler implements FrameProfileConsumer {
      * The number of frames of the client kept.
      */
     get frame_count(): number {
-        return this.#samples.length;
+        return this.#frames.length;
     }
 
     /**
-     * Whether the renderer sent anything.
+     * Whether the renderer sent the profile of a frame, of the client or not.
      */
-    get has_received_layout(): boolean {
-        return this.#has_received_layout;
-    }
-
-    /**
-     * The frames kept were measured against the layout replaced, whose indices no longer hold:
-     * they are dropped.
-     */
-    consumeFrameProfileLayout({ layout }: { layout: FrameProfileLayout }): void {
-        this.#layout = layout;
-        this.#samples = [];
-        this.#has_received_layout = true;
+    get has_received_frame(): boolean {
+        return this.#has_received_frame;
     }
 
     /**
      *
      */
-    consumeFrameProfileSample({ sample }: { sample: FrameProfileSample }): void {
-        const layout = this.#layout;
-        if (layout === null || sample.layout_version !== layout.version) {
-            return;
-        }
+    consumeFrameProfile({ profile }: { profile: FrameProfile }): void {
+        this.#has_received_frame = true;
 
-        const command_buffer_index = layout.gpu_command_buffers.findIndex(
-            command_buffer => command_buffer.client_id === this.#client_id,
-        );
-        const command_buffer = sample.gpu_command_buffers.find(block => block.index === command_buffer_index);
-        if (command_buffer === undefined) {
-            return;
-        }
-
-        const graphs_scope_index = layout.gpu_command_buffers[command_buffer_index].scopes.indexOf(GRAPHS_SCOPE);
-        const graphs_scope = command_buffer.scopes.find(scope => scope.index === graphs_scope_index);
-        const graphs_start = command_buffer.origin + (graphs_scope?.start ?? 0);
-        const graphs_end = graphs_start + (graphs_scope?.duration ?? 0);
-        const graphs = sample.gpu_graphs.filter(graph => {
-            if (graph.scopes.length === 0) {
-                return false;
+        for (const gpu_lane of profile.lanes.filter(({ kind }) => kind === "gpu")) {
+            const gpu_scope = gpu_lane.scopes.findIndex(({ name }) => this.#names({ name }));
+            if (gpu_scope >= 0) {
+                this.#frames.push({ profile, gpu_lane, gpu_scope });
+                this.#onFrame?.();
+                return;
             }
-            const start = graph.origin + graph.scopes[0].start;
-            return start >= graphs_start && start <= graphs_end;
-        });
-
-        this.#samples.push({ sample, command_buffer, graphs });
-        this.#onSample?.();
+        }
     }
 
     /**
@@ -196,7 +181,7 @@ export class ClientFrameProfiler implements FrameProfileConsumer {
     expectFrame({ timeout_ms }: { timeout_ms: number }): () => Promise<boolean> {
         let has_come = false;
         const coming = new Promise<void>(resolve => {
-            this.#onSample = (): void => {
+            this.#onFrame = (): void => {
                 has_come = true;
                 resolve();
             };
@@ -206,7 +191,7 @@ export class ClientFrameProfiler implements FrameProfileConsumer {
             let timer: ReturnType<typeof setTimeout>;
             const late = new Promise<void>(resolve => (timer = setTimeout(resolve, timeout_ms)));
             await Promise.race([coming, late]).finally(() => clearTimeout(timer));
-            this.#onSample = null;
+            this.#onFrame = null;
             return has_come;
         };
     }
@@ -214,87 +199,236 @@ export class ClientFrameProfiler implements FrameProfileConsumer {
     /**
      * What the renderer spent on the frames kept, past the first ones.
      */
-    statistics({ skip_frame_count }: { skip_frame_count: number }): FrameProfile {
-        const layout = this.#layout;
-        const samples = this.#samples.slice(skip_frame_count);
-        if (layout === null || samples.length === 0) {
-            return { frame_count: 0, graphs: [], command_buffer_scopes: [], cpu_scopes: [] };
+    statistics({ skip_frame_count }: { skip_frame_count: number }): ProfileStatistics {
+        const frames = this.#frames.slice(skip_frame_count);
+        if (frames.length === 0) {
+            return {
+                frame_count: 0,
+                gpu_times: "none",
+                frame: NO_DURATION,
+                gpu: NO_DURATION,
+                gpu_scopes: [],
+                encoder_scopes: [],
+                cpu_scopes: [],
+            };
         }
 
-        const toMs = (ticks: number): number => Number(((ticks * layout.ns_per_tick) / NS_PER_MS).toFixed(MS_DECIMALS));
-        const durations = (ticks: Array<number>): DurationStatistics => ({
-            median_ms: toMs(median(ticks)),
-            min_ms: toMs(Math.min(...ticks)),
-            max_ms: toMs(Math.max(...ticks)),
-        });
+        const gpu_runs = new ScopeRuns();
+        const encoder_runs = new ScopeRuns();
+        const cpu_runs = new ScopeRuns();
+        for (const { profile, gpu_lane, gpu_scope } of frames) {
+            addScopesIn({ runs: gpu_runs, lane: gpu_lane, scope: gpu_scope });
 
-        const command_buffer_index = samples[0].command_buffer.index;
-        const command_buffer_scopes = scopeProfiles({
-            names: layout.gpu_command_buffers[command_buffer_index].scopes,
-            frames: samples.map(({ command_buffer }) => command_buffer.scopes),
-            profileOf: ({ runs }) => durations(runs.map(run => run.duration)),
-        });
+            const isFrameLane = ({ id }: FrameProfileLane): boolean => id === profile.frame_lane_id;
+            const cpu_lanes = profile.lanes.filter(({ kind }) => kind === "cpu");
+            for (const lane of [...cpu_lanes.filter(isFrameLane), ...cpu_lanes.filter(lane => !isFrameLane(lane))]) {
+                if (!lane.name.endsWith(ENCODER_LANE_SUFFIX)) {
+                    addLaneScopes({ runs: cpu_runs, lane });
+                } else if (this.#names({ name: lane.name.slice(0, -ENCODER_LANE_SUFFIX.length) })) {
+                    addLaneScopes({ runs: encoder_runs, lane });
+                }
+            }
 
-        const graph_indices = [...new Set(samples.flatMap(({ graphs }) => graphs.map(graph => graph.index)))];
-        const graphs = graph_indices
-            .sort((a, b) => a - b)
-            .map(graph_index => {
-                const { name, render_graph_id, view_index, scopes } = layout.gpu_graphs[graph_index];
-                const frames = samples.flatMap(sample =>
-                    sample.graphs.filter(graph => graph.index === graph_index).map(graph => graph.scopes),
-                );
-                const total = durations(frames.map(nodes => nodes.reduce((sum, node) => sum + node.duration, 0)));
-                const nodes = scopeProfiles({
-                    names: scopes,
-                    frames,
-                    profileOf: ({ runs }) => ({
-                        ...durations(runs.map(run => run.duration)),
-                        draw_call_count: median(runs.map(run => run.draw_call_count)),
-                        instance_count: median(runs.map(run => run.instance_count)),
-                    }),
-                });
-                return { name, render_graph_id, view_index, total, nodes };
-            });
+            gpu_runs.endFrame();
+            encoder_runs.endFrame();
+            cpu_runs.endFrame();
+        }
 
-        const cpu_scopes = scopeProfiles({
-            names: layout.cpu_scopes.map(scope => scope.name),
-            frames: samples.map(({ sample }) => sample.cpu_scopes),
-            profileOf: ({ index, runs }) => ({
-                parent: layout.cpu_scopes[index].parent,
-                ...durations(runs.map(run => run.duration)),
-                run_count: median(runs.map(run => run.run_count)),
-            }),
-        });
+        return {
+            frame_count: frames.length,
+            gpu_times: frames[frames.length - 1].profile.gpu_times,
+            frame: durations(frames.map(({ profile }) => profile.duration)),
+            gpu: durations(frames.map(({ gpu_lane, gpu_scope }) => gpu_lane.scopes[gpu_scope].duration)),
+            gpu_scopes: gpuScopeProfiles({ runs: gpu_runs, parent_key: null }),
+            encoder_scopes: cpuScopeProfiles(encoder_runs),
+            cpu_scopes: cpuScopeProfiles(cpu_runs),
+        };
+    }
 
-        return { frame_count: samples.length, graphs, command_buffer_scopes, cpu_scopes };
+    /**
+     * Whether a name the renderer gives is the client's: its user's name, then its id in brackets.
+     */
+    #names({ name }: { name: string }): boolean {
+        return name.endsWith(` (${this.#client_id})`);
     }
 }
 
 /**
- * The profile of each scope that ran in a frame at least, from its runs over the frames.
+ * The runs of scopes over frames, the runs of a scope in a frame added, in the order the scopes
+ * were first met.
  */
-function scopeProfiles<Run extends { index: number }, Profile>({
-    names,
-    frames,
-    profileOf,
-}: {
-    names: Array<string>;
-    frames: Array<Array<Run>>;
-    profileOf: ({ index, runs }: { index: number; runs: Array<Run> }) => Profile;
-}): Array<{ index: number; name: string; frame_count: number } & Profile> {
-    const runs_by_index = new Map<number, Array<Run>>();
-    for (const run of frames.flat()) {
-        runs_by_index.set(run.index, [...(runs_by_index.get(run.index) ?? []), run]);
+class ScopeRuns {
+    readonly scopes = new Map<string, ScopeIdentity & { runs: Array<ScopeRun> }>();
+    #frame = new Map<string, ScopeIdentity & ScopeRun>();
+
+    /**
+     *
+     */
+    add({
+        key,
+        identity,
+        scope,
+    }: {
+        key: string;
+        identity: ScopeIdentity;
+        scope: Pick<FrameProfileScope, "duration" | "draw_call_count" | "instance_count">;
+    }): void {
+        const run = this.#frame.get(key) ?? { ...identity, ms: 0, run_count: 0, draw_call_count: 0, instance_count: 0 };
+        run.ms += scope.duration;
+        run.run_count++;
+        run.draw_call_count += scope.draw_call_count;
+        run.instance_count += scope.instance_count;
+        this.#frame.set(key, run);
     }
 
-    return [...runs_by_index.entries()]
-        .sort(([a], [b]) => a - b)
-        .map(([index, runs]) => ({
-            index,
-            name: names[index],
-            frame_count: runs.length,
-            ...profileOf({ index, runs }),
+    /**
+     *
+     */
+    endFrame(): void {
+        for (const [key, { name, lane, parent, parent_key, ...run }] of this.#frame) {
+            const scope = this.scopes.get(key) ?? { name, lane, parent, parent_key, runs: [] };
+            scope.runs.push(run);
+            this.scopes.set(key, scope);
+        }
+        this.#frame = new Map();
+    }
+}
+
+/**
+ * The index, among the scopes of a lane, of the scope each one runs in: null for a scope running in
+ * none, or in one that comes with a later frame.
+ */
+function scopeParents({ scopes }: Pick<FrameProfileLane, "scopes">): Array<number | null> {
+    const parents = new Array<number | null>(scopes.length).fill(null);
+    const order = scopes
+        .map((_, index) => index)
+        .sort((a, b) => scopes[a].start - scopes[b].start || scopes[a].depth - scopes[b].depth);
+
+    // The last scope met at each depth.
+    const last: Array<number | undefined> = [];
+    for (const index of order) {
+        const { depth, start } = scopes[index];
+        const candidate = depth > 0 ? last[depth - 1] : undefined;
+        if (candidate !== undefined) {
+            const { start: parent_start, duration } = scopes[candidate];
+            if (start <= parent_start + duration + TIME_TOLERANCE_MS) {
+                parents[index] = candidate;
+            }
+        }
+        last[depth] = index;
+        last.length = depth + 1;
+    }
+    return parents;
+}
+
+/**
+ * The scopes running in each scope of a lane, in the order they ran, under null those running in
+ * none.
+ */
+function scopeChildren(lane: FrameProfileLane): Map<number | null, Array<number>> {
+    const children = new Map<number | null, Array<number>>();
+    scopeParents(lane).forEach((parent, index) => children.set(parent, [...(children.get(parent) ?? []), index]));
+    for (const indices of children.values()) {
+        indices.sort((a, b) => lane.scopes[a].start - lane.scopes[b].start);
+    }
+    return children;
+}
+
+/**
+ * Add the scopes running in a scope of a lane, each apart: the scopes of the same name running in
+ * the same scope are told by their order.
+ */
+function addScopesIn({ runs, lane, scope }: { runs: ScopeRuns; lane: FrameProfileLane; scope: number }): void {
+    const children = scopeChildren(lane);
+    const add = ({ parent, parent_key }: { parent: number; parent_key: string | null }): void => {
+        const met = new Map<string, number>();
+        for (const index of children.get(parent) ?? []) {
+            const { name } = lane.scopes[index];
+            const rank = met.get(name) ?? 0;
+            met.set(name, rank + 1);
+
+            const key = `${parent_key ?? ""}/${name}#${rank}`;
+            const identity = { name, lane: lane.name, parent: lane.scopes[parent].name, parent_key };
+            runs.add({ key, identity, scope: lane.scopes[index] });
+            add({ parent: index, parent_key: key });
+        }
+    };
+    add({ parent: scope, parent_key: null });
+}
+
+/**
+ * Add the scopes of a lane, those of the same name running in the same scopes together.
+ */
+function addLaneScopes({ runs, lane }: { runs: ScopeRuns; lane: FrameProfileLane }): void {
+    const children = scopeChildren(lane);
+    const add = ({ parent, parent_key }: { parent: number | null; parent_key: string | null }): void => {
+        for (const index of children.get(parent) ?? []) {
+            const { name } = lane.scopes[index];
+            const key = `${parent_key ?? lane.name}/${name}`;
+            const identity = {
+                name,
+                lane: lane.name,
+                parent: parent === null ? null : lane.scopes[parent].name,
+                parent_key,
+            };
+            runs.add({ key, identity, scope: lane.scopes[index] });
+            add({ parent: index, parent_key: key });
+        }
+    };
+    add({ parent: null, parent_key: null });
+}
+
+/**
+ *
+ */
+function scopeProfile({ name, runs }: { name: string; runs: Array<ScopeRun> }): ScopeProfile {
+    return { name, frame_count: runs.length, ...durations(runs.map(({ ms }) => ms)) };
+}
+
+/**
+ * The scopes running in a scope, null for the scope they were added in, each with its own.
+ */
+function gpuScopeProfiles({
+    runs,
+    parent_key,
+}: {
+    runs: ScopeRuns;
+    parent_key: string | null;
+}): Array<GpuScopeProfile> {
+    return [...runs.scopes.entries()]
+        .filter(([, scope]) => scope.parent_key === parent_key)
+        .map(([key, scope]) => ({
+            ...scopeProfile(scope),
+            draw_call_count: median(scope.runs.map(run => run.draw_call_count)),
+            instance_count: median(scope.runs.map(run => run.instance_count)),
+            scopes: gpuScopeProfiles({ runs, parent_key: key }),
         }));
+}
+
+/**
+ *
+ */
+function cpuScopeProfiles(runs: ScopeRuns): Array<CpuScopeProfile> {
+    return [...runs.scopes.values()].map(scope => ({
+        ...scopeProfile(scope),
+        lane: scope.lane,
+        parent: scope.parent,
+        run_count: median(scope.runs.map(run => run.run_count)),
+    }));
+}
+
+/**
+ *
+ */
+function durations(ms: Array<number>): DurationStatistics {
+    return { median_ms: rounded(median(ms)), min_ms: rounded(Math.min(...ms)), max_ms: rounded(Math.max(...ms)) };
+}
+
+/**
+ *
+ */
+function rounded(ms: number): number {
+    return Number(ms.toFixed(MS_DECIMALS));
 }
 
 /**

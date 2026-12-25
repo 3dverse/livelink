@@ -613,9 +613,9 @@ export abstract class LivelinkBase<
 
     /**
      * Set the consumer of the profile of the frames, or none. The renderer sends this client the
-     * profile of every frame it renders while there is a consumer: first a layout, then a sample
-     * per frame, those of the other clients' frames included. One more sample may arrive after
-     * the consumer is removed, and is dropped.
+     * profile of every frame it renders while there is a consumer, the frames it renders for the
+     * other clients included. One more frame may arrive after the consumer is removed, and is
+     * dropped.
      *
      * A consumer set before the client is configured (see {@link configureRemoteServer}) starts
      * receiving once it is.
@@ -925,8 +925,7 @@ export abstract class LivelinkBase<
         this.#core.addEventListener("on-client-connected", this.#onClientConnectedEvent);
         this.#core.addEventListener("on-clients-disconnected", this.#onClientsDisconnectedEvent);
         this.#core.addEventListener("on-asset-loading-status-received", this.scene._onAssetLoadingStatusReceived);
-        this.#core.addEventListener("on-frame-profile-layout-received", this.#onFrameProfileLayoutReceived);
-        this.#core.addEventListener("on-frame-profile-sample-received", this.#onFrameProfileSampleReceived);
+        this.#core.addEventListener("on-frame-profile-received", this.#onFrameProfileReceived);
     }
 
     /**
@@ -948,22 +947,14 @@ export abstract class LivelinkBase<
         this.#core.removeEventListener("on-client-connected", this.#onClientConnectedEvent);
         this.#core.removeEventListener("on-clients-disconnected", this.#onClientsDisconnectedEvent);
         this.#core.removeEventListener("on-asset-loading-status-received", this.scene._onAssetLoadingStatusReceived);
-        this.#core.removeEventListener("on-frame-profile-layout-received", this.#onFrameProfileLayoutReceived);
-        this.#core.removeEventListener("on-frame-profile-sample-received", this.#onFrameProfileSampleReceived);
+        this.#core.removeEventListener("on-frame-profile-received", this.#onFrameProfileReceived);
     }
 
     /**
      *
      */
-    #onFrameProfileLayoutReceived = ({ layout }: Events.FrameProfileLayoutEvent): void => {
-        this.#frame_profile_consumer?.consumeFrameProfileLayout({ layout });
-    };
-
-    /**
-     *
-     */
-    #onFrameProfileSampleReceived = ({ sample }: Events.FrameProfileSampleEvent): void => {
-        this.#frame_profile_consumer?.consumeFrameProfileSample({ sample });
+    #onFrameProfileReceived = ({ profile }: Events.FrameProfileEvent): void => {
+        this.#frame_profile_consumer?.consumeFrameProfile({ profile });
     };
 
     /**

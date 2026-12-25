@@ -2,21 +2,27 @@
 import type { Events } from "@3dverse/livelink.core";
 
 /**
- * What the samples of the frame profile refer to by index: the renderer's CPU scopes, its command
- * buffers and its render graphs with their nodes.
+ * A run of a scope of the renderer's code, or of its GPU work. Times are in milliseconds, the
+ * start counted from the start of the frame.
  *
  * @category Profiling
  */
-export type FrameProfileLayout = Events.FrameProfileLayout;
+export type FrameProfileScope = Events.FrameProfileScope;
 
 /**
- * What the renderer measured of one frame: the CPU scopes, the command buffers and the render
- * graph nodes that ran, by their index in the layout of the sample's version. Times are in ticks
- * of the layout's `ns_per_tick`.
+ * What ran one after the other on a thread of the renderer, or on its GPU, during a frame.
  *
  * @category Profiling
  */
-export type FrameProfileSample = Events.FrameProfileSample;
+export type FrameProfileLane = Events.FrameProfileLane;
+
+/**
+ * What the renderer measured of one frame: its number, when it started and how long it took, and
+ * the lanes with the scopes that ran on them.
+ *
+ * @category Profiling
+ */
+export type FrameProfile = Events.FrameProfile;
 
 /**
  * Whatever consumes the profile of the frames the renderer renders: what its CPU and its GPU
@@ -28,19 +34,11 @@ export type FrameProfileSample = Events.FrameProfileSample;
  */
 export interface FrameProfileConsumer {
     /**
-     * Consume a layout, which the samples consumed from now on refer to. One comes first, then
-     * another whenever what the renderer measures changes.
+     * Consume the profile of a frame. Frames come in order, each once the GPU's results of the
+     * frame are read, which is some frames after its image.
      *
      * @param params
-     * @param params.layout - The layout
+     * @param params.profile - The profile of the frame
      */
-    consumeFrameProfileLayout({ layout }: { layout: FrameProfileLayout }): void;
-
-    /**
-     * Consume the sample of a frame, of the version of the last layout consumed.
-     *
-     * @param params
-     * @param params.sample - The sample
-     */
-    consumeFrameProfileSample({ sample }: { sample: FrameProfileSample }): void;
+    consumeFrameProfile({ profile }: { profile: FrameProfile }): void;
 }

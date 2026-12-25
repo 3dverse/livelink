@@ -13,7 +13,7 @@ import {
     textOf,
     uuid,
 } from "./fakes";
-import { LAYOUT, clientSample, otherClientSample } from "./profile";
+import { clientFrame, otherClientFrame } from "./profile";
 
 //------------------------------------------------------------------------------
 // A scene of two roots, the first with a child that has a child.
@@ -782,17 +782,21 @@ describe("profiling the frames", () => {
     type ProfileAnswer = {
         frame_count: number;
         assets_loaded: boolean;
-        graphs: Array<{ name: string; nodes: Array<{ name: string; median_ms: number; max_ms: number }> }>;
+        gpu_scopes: Array<ScopeAnswer>;
     };
+    type ScopeAnswer = { name: string; min_ms: number; median_ms: number; max_ms: number; scopes: Array<ScopeAnswer> };
+
+    // The first node of the client's graph.
+    function depthOf({ gpu_scopes }: ProfileAnswer): ScopeAnswer {
+        return gpu_scopes[0].scopes[0].scopes[0];
+    }
 
     // A renderer profiling every frame of the client, its depth node taking as many milliseconds
     // as the frame's number.
     function profiledLivelink(): FakeLivelink {
         const livelink = new FakeLivelink(new FakeScene());
-        livelink.profile = {
-            layouts: [{ from_frame: 0, layout: LAYOUT }],
-            sampleOf: (frame_counter): ReturnType<typeof clientSample> => clientSample({ depth_ms: frame_counter }),
-        };
+        livelink.profileOf = (frame_number): ReturnType<typeof clientFrame> =>
+            clientFrame({ depth_ms: frame_number, frame_number });
         return livelink;
     }
 
@@ -810,8 +814,8 @@ describe("profiling the frames", () => {
         expect(livelink.requestFrame).toHaveBeenCalledTimes(5);
         expect(profile.frame_count).toBe(3);
         expect(profile.assets_loaded).toBe(true);
-        expect(profile.graphs[0].name).toBe("livelink-mcp camera");
-        expect(profile.graphs[0].nodes[0]).toMatchObject({ name: "depth", min_ms: 3, median_ms: 4, max_ms: 5 });
+        expect(profile.gpu_scopes[0].scopes[0].name).toBe("livelink-mcp camera");
+        expect(depthOf(profile)).toMatchObject({ name: "depth", min_ms: 3, median_ms: 4, max_ms: 5 });
     });
 
     it("measures 30 frames after 5 skipped by default", async () => {
@@ -835,9 +839,12 @@ describe("profiling the frames", () => {
         expect(livelink.profile_consumers).toEqual([expect.anything(), null]);
     });
 
-    it("measures again the frames a new layout dropped", async () => {
+    it("captures again for a frame the renderer measured without the GPU's work for the client", async () => {
         const livelink = profiledLivelink();
-        livelink.profile!.layouts.push({ from_frame: 2, layout: { ...LAYOUT } });
+        livelink.profileOf = (frame_number): ReturnType<typeof clientFrame> =>
+            frame_number === 2
+                ? otherClientFrame({ frame_number })
+                : clientFrame({ depth_ms: frame_number, frame_number });
         const { callJson } = await makeHarness({ livelink });
         await callJson("join_session", { session_id: SESSION_ID });
 
@@ -848,7 +855,7 @@ describe("profiling the frames", () => {
         })) as ProfileAnswer;
 
         expect(livelink.requestFrame).toHaveBeenCalledTimes(3);
-        expect(profile.graphs[0].nodes[0]).toMatchObject({ min_ms: 2, max_ms: 3 });
+        expect(depthOf(profile)).toMatchObject({ min_ms: 1, max_ms: 3 });
     });
 
     it("fails when the renderer sends no profile, and stops asking for it", async () => {
@@ -866,7 +873,7 @@ describe("profiling the frames", () => {
 
     it("fails when the renderer measures too few of the client's frames, and says how many", async () => {
         const livelink = profiledLivelink();
-        livelink.profile!.sampleOf = (): ReturnType<typeof otherClientSample> => otherClientSample();
+        livelink.profileOf = (): ReturnType<typeof otherClientFrame> => otherClientFrame();
         const { call, callJson } = await makeHarness({ livelink });
         await callJson("join_session", { session_id: SESSION_ID });
 

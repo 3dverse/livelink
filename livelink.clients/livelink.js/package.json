@@ -46,7 +46,7 @@
   "homepage": "https://github.com/3dverse/livelink#readme",
   "dependencies": {
     "@3dverse/livelink-camera-controls": "^0.5.0",
-    "@3dverse/livelink.core": "^1.1.24",
+    "@3dverse/livelink.core": "^1.1.26",
     "bowser": "^2.15.1",
     "loglevel": "^1.9.2",
     "threejs-math": "^0.147.0"
