@@ -80,6 +80,11 @@ export type GpuScopeCost = {
     scope: string;
 
     /**
+     * The index of a node in its render graph, or of a render pass, null for another scope.
+     */
+    index: number | null;
+
+    /**
      * The scope it runs in, empty when it runs in none.
      */
     parent: string;
@@ -201,9 +206,19 @@ function detailOf({ lane, scope }: { lane: FrameProfileLane; scope: FrameProfile
     if (lane.kind === "cpu") {
         return `CPU scope of ${labelOf(lane)}`;
     }
+    const what = scope.index === null ? "GPU scope" : `${scope.kind} ${scope.index}`;
     return scope.draw_call_count > 0
-        ? `GPU scope, ${scope.draw_call_count} draw calls, ${scope.instance_count} instances`
-        : "GPU scope";
+        ? `${what}, ${scope.draw_call_count} draw calls, ${scope.instance_count} instances`
+        : what;
+}
+
+//------------------------------------------------------------------------------
+/**
+ * What tells a scope from the others running in the same scope: the index of a node or a pass,
+ * their names repeating, the name of any other scope.
+ */
+function placeOf({ name, kind, index }: FrameProfileScope): string {
+    return index === null ? name : `${kind} ${index}`;
 }
 
 //------------------------------------------------------------------------------
@@ -249,7 +264,7 @@ export function buildFrameTimeline(frame: FrameProfile): FrameTimeline {
 
 //------------------------------------------------------------------------------
 /**
- * The names of the scopes a scope runs in, the outermost first.
+ * The scopes a scope runs in, the outermost first.
  */
 function pathOf({
     scopes,
@@ -259,10 +274,10 @@ function pathOf({
     scopes: Array<FrameProfileScope>;
     parents: Array<number | null>;
     index: number;
-}): Array<string> {
-    const path: Array<string> = [];
+}): Array<FrameProfileScope> {
+    const path: Array<FrameProfileScope> = [];
     for (let parent = parents[index]; parent !== null; parent = parents[parent]) {
-        path.unshift(scopes[parent].name);
+        path.unshift(scopes[parent]);
     }
     return path;
 }
@@ -270,8 +285,8 @@ function pathOf({
 //------------------------------------------------------------------------------
 /**
  * The costliest scopes of the GPU's work over frames, by their median time: the scopes no other
- * runs in, such as the nodes of a render graph. Scopes of the same name running in the same scopes
- * are told apart by their order in the frame, names repeating.
+ * runs in, such as the nodes of a render graph. A node is told by its index, names repeating; other
+ * scopes of the same name running in the same scopes are told apart by their order in the frame.
  */
 export function costliestGpuScopes({
     frames,
@@ -280,7 +295,10 @@ export function costliestGpuScopes({
     frames: Array<FrameProfile>;
     count: number;
 }): Array<GpuScopeCost> {
-    const runs = new Map<string, { scope: string; parent: string; ms: Array<number>; draw_calls: Array<number> }>();
+    const runs = new Map<
+        string,
+        { scope: string; index: number | null; parent: string; ms: Array<number>; draw_calls: Array<number> }
+    >();
     for (const frame of frames) {
         for (const lane of frame.lanes.filter(({ kind }) => kind === "gpu")) {
             const parents = scopeParents(lane);
@@ -292,14 +310,15 @@ export function costliestGpuScopes({
                 .sort((a, b) => a.scope.start - b.scope.start)
                 .forEach(({ scope, index }) => {
                     const path = pathOf({ scopes: lane.scopes, parents, index });
-                    const place = `${lane.name}/${path.join("/")}/${scope.name}`;
+                    const place = [lane.name, ...path.map(placeOf), placeOf(scope)].join("/");
                     const rank = met.get(place) ?? 0;
                     met.set(place, rank + 1);
 
                     const key = `${place}#${rank}`;
                     const run = runs.get(key) ?? {
                         scope: scope.name,
-                        parent: path.at(-1) ?? "",
+                        index: scope.index,
+                        parent: path.at(-1)?.name ?? "",
                         ms: [],
                         draw_calls: [],
                     };
@@ -311,9 +330,10 @@ export function costliestGpuScopes({
     }
 
     return [...runs.entries()]
-        .map(([key, { scope, parent, ms, draw_calls }]) => ({
+        .map(([key, { scope, index, parent, ms, draw_calls }]) => ({
             key,
             scope,
+            index,
             parent,
             median_ms: median(ms),
             max_ms: Math.max(...ms),

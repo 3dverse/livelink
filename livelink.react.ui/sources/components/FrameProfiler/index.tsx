@@ -806,9 +806,9 @@ export const FrameProfiler = ({
                                 </tr>
                             </thead>
                             <tbody>
-                                {summary.gpu_scopes.map(({ key, scope, parent, median_ms, draw_call_count }) => (
+                                {summary.gpu_scopes.map(({ key, scope, index, parent, median_ms, draw_call_count }) => (
                                     <tr key={key} style={shareOf(median_ms, summary.gpu_scopes[0].median_ms)}>
-                                        <NameCell kind="gpu" name={scope} />
+                                        <NameCell kind="gpu" name={index === null ? scope : `${scope} #${index}`} />
                                         <td className={styles.context} title={parent}>
                                             {parent}
                                         </td>

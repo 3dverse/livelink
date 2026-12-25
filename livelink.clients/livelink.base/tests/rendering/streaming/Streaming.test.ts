@@ -909,7 +909,19 @@ describe("the frame profile", () => {
                 kind: "cpu",
                 name: "Main",
                 has_ended: false,
-                scopes: [{ name: "tick", depth: 0, start: 0, duration: 2, draw_call_count: 0, instance_count: 0 }],
+                scopes: [
+                    {
+                        name: "tick",
+                        kind: "other",
+                        index: null,
+                        render_graph_id: null,
+                        depth: 0,
+                        start: 0,
+                        duration: 2,
+                        draw_call_count: 0,
+                        instance_count: 0,
+                    },
+                ],
             },
         ],
     };
