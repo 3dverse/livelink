@@ -1,5 +1,11 @@
 # @3dverse/livelink-mcp
 
+## 0.1.8
+
+### Patch Changes
+
+- feat: identify the nodes of a frame profile by their index
+
 ## 0.1.7
 
 ### Patch Changes
