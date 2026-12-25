@@ -18,16 +18,33 @@ function scope(
     duration: number,
     draw_call_count = 0,
     instance_count = 0,
+    identity: Partial<Pick<FrameProfileScope, "kind" | "index" | "render_graph_id">> = {},
 ): FrameProfileScope {
-    return { name, depth, start, duration, draw_call_count, instance_count };
+    return {
+        name,
+        kind: "other",
+        index: null,
+        render_graph_id: null,
+        ...identity,
+        depth,
+        start,
+        duration,
+        draw_call_count,
+        instance_count,
+    };
 }
+
+export const RENDER_GRAPH_ID = "398ee642-030a-45e7-95df-7147f6c43392";
+const CLIENT = { kind: "client" } as const;
+const GRAPH = { kind: "graph", render_graph_id: RENDER_GRAPH_ID } as const;
+const node = (index: number) => ({ kind: "node", index }) as const;
 
 // The GPU's work for the other client: a scope comes before the scopes running in it.
 const OTHER_GPU_SCOPES = [
-    scope(OTHER_CLIENT_NAME, 0, 5, 0.4),
+    scope(OTHER_CLIENT_NAME, 0, 5, 0.4, 0, 0, CLIENT),
     scope("graphs", 1, 5, 0.3),
-    scope("camera", 2, 5, 0.3),
-    scope("depth", 3, 5, 0.3, 9, 9),
+    scope("camera", 2, 5, 0.3, 0, 0, GRAPH),
+    scope("depth", 3, 5, 0.3, 9, 9, node(0)),
 ];
 
 // The thread starting the frames: a scope comes after the scopes that ran in it.
@@ -91,7 +108,7 @@ export function otherClientFrame({ frame_number = 1 }: { frame_number?: number }
 
 //------------------------------------------------------------------------------
 // A frame rendered for both clients, the client's after the other's. Its graph has a depth node,
-// then a Mipmap node, and a second one when its duration is given.
+// then a Mipmap node unless its duration is null, and a second one when its duration is given.
 export function clientFrame({
     depth_ms,
     mipmap_ms = 0.5,
@@ -102,7 +119,7 @@ export function clientFrame({
     frame_number = 1,
 }: {
     depth_ms: number;
-    mipmap_ms?: number;
+    mipmap_ms?: number | null;
     second_mipmap_ms?: number;
     frame_ms?: number;
     draw_call_count?: number;
@@ -110,14 +127,15 @@ export function clientFrame({
     frame_number?: number;
 }): FrameProfile {
     const start = 6;
-    const nodes = [
-        scope("depth", 3, start, depth_ms, draw_call_count, 2 * draw_call_count),
-        scope("Mipmap", 3, start + depth_ms, mipmap_ms),
-    ];
-    if (second_mipmap_ms !== undefined) {
-        nodes.push(scope("Mipmap", 3, start + depth_ms + mipmap_ms, second_mipmap_ms));
+    const first_mipmap_ms = mipmap_ms ?? 0;
+    const nodes = [scope("depth", 3, start, depth_ms, draw_call_count, 2 * draw_call_count, node(0))];
+    if (mipmap_ms !== null) {
+        nodes.push(scope("Mipmap", 3, start + depth_ms, mipmap_ms, 0, 0, node(1)));
     }
-    const graph_ms = depth_ms + mipmap_ms + (second_mipmap_ms ?? 0);
+    if (second_mipmap_ms !== undefined) {
+        nodes.push(scope("Mipmap", 3, start + depth_ms + first_mipmap_ms, second_mipmap_ms, 0, 0, node(2)));
+    }
+    const graph_ms = depth_ms + first_mipmap_ms + (second_mipmap_ms ?? 0);
     const graphs_ms = graph_ms + 0.01;
     const composite_ms = 0.1;
 
@@ -126,9 +144,9 @@ export function clientFrame({
         frame_ms,
         gpu_scopes: [
             ...OTHER_GPU_SCOPES,
-            scope(CLIENT_NAME, 0, start, graphs_ms + composite_ms),
+            scope(CLIENT_NAME, 0, start, graphs_ms + composite_ms, 0, 0, CLIENT),
             scope("graphs", 1, start, graphs_ms),
-            scope("livelink-mcp camera", 2, start, graph_ms),
+            scope("livelink-mcp camera", 2, start, graph_ms, 0, 0, GRAPH),
             ...nodes,
             scope("composite", 1, start + graphs_ms, composite_ms),
         ],

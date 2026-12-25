@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { ClientFrameProfiler } from "../sources/FrameProfiler";
 import { CLIENT_ID } from "./fakes";
-import { CLIENT_NAME, clientFrame, otherClientFrame } from "./profile";
+import { CLIENT_NAME, clientFrame, otherClientFrame, RENDER_GRAPH_ID } from "./profile";
 
 //------------------------------------------------------------------------------
 function profilerOf(frames: Array<ReturnType<typeof clientFrame>>): ClientFrameProfiler {
@@ -61,6 +61,8 @@ describe("the statistics", () => {
         expect(graphs.scopes).toHaveLength(1);
         expect(graphs.scopes[0]).toMatchObject({
             name: "livelink-mcp camera",
+            kind: "graph",
+            render_graph_id: RENDER_GRAPH_ID,
             frame_count: 3,
             median_ms: 2.5,
             min_ms: 1.5,
@@ -68,6 +70,8 @@ describe("the statistics", () => {
         });
         expect(graphs.scopes[0].scopes[0]).toEqual({
             name: "depth",
+            kind: "node",
+            index: 0,
             frame_count: 3,
             median_ms: 2,
             min_ms: 1,
@@ -99,7 +103,7 @@ describe("the statistics", () => {
         expect(JSON.stringify(gpu_scopes)).not.toContain(CLIENT_NAME);
     });
 
-    it("tell nodes of the same name apart by their order, and in how many frames each ran", () => {
+    it("tell nodes of the same name apart by their index, and in how many frames each ran", () => {
         const profiler = profilerOf([
             clientFrame({ depth_ms: 1, second_mipmap_ms: 0.25 }),
             clientFrame({ depth_ms: 1 }),
@@ -107,12 +111,29 @@ describe("the statistics", () => {
 
         const [graph] = profiler.statistics({ skip_frame_count: 0 }).gpu_scopes[0].scopes;
 
-        expect(graph.scopes.map(({ name, frame_count, median_ms }) => [name, frame_count, median_ms]))
+        expect(graph.scopes.map(({ name, index, frame_count, median_ms }) => [name, index, frame_count, median_ms]))
             // prettier-ignore
             .toEqual([
-                ["depth", 2, 1],
-                ["Mipmap", 2, 0.5],
-                ["Mipmap", 1, 0.25],
+                ["depth", 0, 2, 1],
+                ["Mipmap", 1, 2, 0.5],
+                ["Mipmap", 2, 1, 0.25],
+            ]);
+    });
+
+    it("keep a node its own when the node of the same name before it stops running", () => {
+        const profiler = profilerOf([
+            clientFrame({ depth_ms: 1, second_mipmap_ms: 0.25 }),
+            clientFrame({ depth_ms: 1, mipmap_ms: null, second_mipmap_ms: 0.25 }),
+        ]);
+
+        const [graph] = profiler.statistics({ skip_frame_count: 0 }).gpu_scopes[0].scopes;
+
+        expect(graph.scopes.map(({ name, index, frame_count, median_ms }) => [name, index, frame_count, median_ms]))
+            // prettier-ignore
+            .toEqual([
+                ["depth", 0, 2, 1],
+                ["Mipmap", 1, 1, 0.5],
+                ["Mipmap", 2, 2, 0.25],
             ]);
     });
 

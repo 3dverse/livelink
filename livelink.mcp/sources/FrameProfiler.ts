@@ -42,10 +42,23 @@ export type ScopeProfile = DurationStatistics & {
 
 /**
  * A scope of the GPU's work for the client over the frames measured, with the medians of what it
- * drew itself and the scopes running in it: a render graph holds its nodes. Scopes of the same
- * name are apart, in the order they ran.
+ * drew itself and the scopes running in it: a render graph holds its passes and its nodes. A node
+ * and a pass are told by their index, names repeating; other scopes of the same name are apart, in
+ * the order they ran.
  */
 export type GpuScopeProfile = ScopeProfile & {
+    kind: FrameProfileScope["kind"];
+
+    /**
+     * The index of a node in its render graph, or of a render pass.
+     */
+    index?: number;
+
+    /**
+     * The id of the render graph of a graph.
+     */
+    render_graph_id?: string;
+
     draw_call_count: number;
     instance_count: number;
     scopes: Array<GpuScopeProfile>;
@@ -118,7 +131,11 @@ export type ProfileStatistics = {
  */
 type ClientFrame = { profile: FrameProfile; gpu_lane: FrameProfileLane; gpu_scope: number };
 
-type ScopeIdentity = { name: string; lane: string; parent: string | null; parent_key: string | null };
+type ScopeIdentity = Pick<FrameProfileScope, "name" | "kind" | "index" | "render_graph_id"> & {
+    lane: string;
+    parent: string | null;
+    parent_key: string | null;
+};
 type ScopeRun = { ms: number; run_count: number; draw_call_count: number; instance_count: number };
 
 const NO_DURATION: DurationStatistics = { median_ms: 0, min_ms: 0, max_ms: 0 };
@@ -163,7 +180,7 @@ export class ClientFrameProfiler implements FrameProfileConsumer {
         this.#has_received_frame = true;
 
         for (const gpu_lane of profile.lanes.filter(({ kind }) => kind === "gpu")) {
-            const gpu_scope = gpu_lane.scopes.findIndex(({ name }) => this.#names({ name }));
+            const gpu_scope = gpu_lane.scopes.findIndex(({ kind, name }) => kind === "client" && this.#names({ name }));
             if (gpu_scope >= 0) {
                 this.#frames.push({ profile, gpu_lane, gpu_scope });
                 this.#onFrame?.();
@@ -285,8 +302,9 @@ class ScopeRuns {
      *
      */
     endFrame(): void {
-        for (const [key, { name, lane, parent, parent_key, ...run }] of this.#frame) {
-            const scope = this.scopes.get(key) ?? { name, lane, parent, parent_key, runs: [] };
+        for (const [key, { ms, run_count, draw_call_count, instance_count, ...identity }] of this.#frame) {
+            const run = { ms, run_count, draw_call_count, instance_count };
+            const scope = this.scopes.get(key) ?? { ...identity, runs: [] };
             scope.runs.push(run);
             this.scopes.set(key, scope);
         }
@@ -335,20 +353,29 @@ function scopeChildren(lane: FrameProfileLane): Map<number | null, Array<number>
 }
 
 /**
- * Add the scopes running in a scope of a lane, each apart: the scopes of the same name running in
- * the same scope are told by their order.
+ * Add the scopes running in a scope of a lane, each apart: a node and a pass are told by their
+ * index, the other scopes of the same name running in the same scope by their order.
  */
 function addScopesIn({ runs, lane, scope }: { runs: ScopeRuns; lane: FrameProfileLane; scope: number }): void {
     const children = scopeChildren(lane);
     const add = ({ parent, parent_key }: { parent: number; parent_key: string | null }): void => {
         const met = new Map<string, number>();
         for (const index of children.get(parent) ?? []) {
-            const { name } = lane.scopes[index];
-            const rank = met.get(name) ?? 0;
-            met.set(name, rank + 1);
+            const { name, kind, index: scope_index, render_graph_id } = lane.scopes[index];
+            const place = scope_index === null ? name : `${kind} ${scope_index}`;
+            const rank = met.get(place) ?? 0;
+            met.set(place, rank + 1);
 
-            const key = `${parent_key ?? ""}/${name}#${rank}`;
-            const identity = { name, lane: lane.name, parent: lane.scopes[parent].name, parent_key };
+            const key = `${parent_key ?? ""}/${place}#${rank}`;
+            const identity = {
+                name,
+                kind,
+                index: scope_index,
+                render_graph_id,
+                lane: lane.name,
+                parent: lane.scopes[parent].name,
+                parent_key,
+            };
             runs.add({ key, identity, scope: lane.scopes[index] });
             add({ parent: index, parent_key: key });
         }
@@ -363,10 +390,13 @@ function addLaneScopes({ runs, lane }: { runs: ScopeRuns; lane: FrameProfileLane
     const children = scopeChildren(lane);
     const add = ({ parent, parent_key }: { parent: number | null; parent_key: string | null }): void => {
         for (const index of children.get(parent) ?? []) {
-            const { name } = lane.scopes[index];
+            const { name, kind, index: scope_index, render_graph_id } = lane.scopes[index];
             const key = `${parent_key ?? lane.name}/${name}`;
             const identity = {
                 name,
+                kind,
+                index: scope_index,
+                render_graph_id,
                 lane: lane.name,
                 parent: parent === null ? null : lane.scopes[parent].name,
                 parent_key,
@@ -399,6 +429,9 @@ function gpuScopeProfiles({
         .filter(([, scope]) => scope.parent_key === parent_key)
         .map(([key, scope]) => ({
             ...scopeProfile(scope),
+            kind: scope.kind,
+            ...(scope.index !== null && { index: scope.index }),
+            ...(scope.render_graph_id !== null && { render_graph_id: scope.render_graph_id }),
             draw_call_count: median(scope.runs.map(run => run.draw_call_count)),
             instance_count: median(scope.runs.map(run => run.instance_count)),
             scopes: gpuScopeProfiles({ runs, parent_key: key }),

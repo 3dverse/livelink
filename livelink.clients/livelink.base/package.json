@@ -16,7 +16,7 @@
     "bench:memory": "vitest run --config vitest.bench.config.mts --disable-console-intercept"
   },
   "dependencies": {
-    "@3dverse/livelink.core": "^1.1.26",
+    "@3dverse/livelink.core": "^1.1.27",
     "gl-matrix": "^3.4.4",
     "loglevel": "^1.9.2"
   },
