@@ -1,5 +1,20 @@
 # @3dverse/livelink
 
+## 0.10.2
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
+  - feat: read the frame profile one whole frame at a time
+  - feat: add a logger an application can silence or redirect
+  - build: load the vitest configs as ES modules
+  - perf(livelink.base): make an entity nobody uses cost less
+  - test(livelink.base): add a benchmark suite for entities
+
+- feat: read the frame profile one whole frame at a time
+- feat: add a logger an application can silence or redirect
+
 ## 0.10.1
 
 ### Patch Changes
