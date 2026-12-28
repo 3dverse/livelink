@@ -1,5 +1,11 @@
 # @3dverse/livelink
 
+## 0.10.4
+
+### Patch Changes
+
+- fix(livelink.js): stop bundling a second copy of the camera controls
+
 ## 0.10.3
 
 ### Patch Changes
