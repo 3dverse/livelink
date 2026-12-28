@@ -1,5 +1,5 @@
 //------------------------------------------------------------------------------
-import { MouseButtons, Touches } from "@3dverse/livelink-camera-controls";
+import type { MouseButtons, Touches } from "@3dverse/livelink-camera-controls";
 import { Vec3 } from "@3dverse/livelink.core";
 
 /**

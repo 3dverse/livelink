@@ -10,6 +10,7 @@ const commonBuildOptions = {
     bundle: true,
     platform: "neutral",
     packages: "bundle",
+    external: [...Object.keys(pkg.peerDependencies)],
     mainFields: ["browser", "module", "main"],
     sourcemap: true,
     alias: {
