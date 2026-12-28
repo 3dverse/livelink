@@ -26,7 +26,13 @@ import type { SceneBase } from "./scene/Scene";
 import type { Entity } from "./scene/Entity";
 import type { Session, SessionSelector } from "./session/Session";
 import type { SessionInfo } from "./session/SessionInfo";
-import { startUpdateLoop, type UpdateLoopRates } from "./updateLoop";
+import {
+    DEFAULT_UPDATE_LOOP_RATES,
+    startDrivenUpdateLoop,
+    startUpdateLoop,
+    type DrivenUpdateLoop,
+    type UpdateLoopRates,
+} from "./updateLoop";
 import { logger } from "./logger";
 
 /**
@@ -275,6 +281,18 @@ export abstract class LivelinkBase<
      * Interval between broadcasts sent to the editor.
      */
     #broadcast_interval: ReturnType<typeof setInterval> | null = null;
+
+    /**
+     * The rates the update loop was last started with, so {@link driveUpdateLoop} can hand the
+     * sending back at the rates the application chose rather than at the defaults.
+     */
+    #update_rates: Required<UpdateLoopRates> = DEFAULT_UPDATE_LOOP_RATES;
+
+    /**
+     * The driven loop currently sending the updates, if an external frame loop has taken over. Held
+     * to make the `release` of a driver that has already been replaced inert.
+     */
+    #update_loop_driver: DrivenUpdateLoop | null = null;
 
     /**
      * Whether the instance has been disconnected.
@@ -773,7 +791,10 @@ export abstract class LivelinkBase<
      *
      * @throws RangeError if a rate falls outside the accepted range.
      */
-    protected _startUpdateLoop({ updates_per_second = 30, broadcasts_per_second = 1 }: UpdateLoopRates = {}): void {
+    protected _startUpdateLoop({
+        updates_per_second = DEFAULT_UPDATE_LOOP_RATES.updates_per_second,
+        broadcasts_per_second = DEFAULT_UPDATE_LOOP_RATES.broadcasts_per_second,
+    }: UpdateLoopRates = {}): void {
         if (this.#disconnected) {
             return;
         }
@@ -790,6 +811,7 @@ export abstract class LivelinkBase<
         // healthy running loop.
         this._stopUpdateLoop();
 
+        this.#update_rates = { updates_per_second, broadcasts_per_second };
         this.#stop_updates = startUpdateLoop(() => this.#sendUpdates(), update_interval_in_ms);
 
         this.#broadcast_interval = setInterval(() => {
@@ -799,17 +821,83 @@ export abstract class LivelinkBase<
     }
 
     /**
+     * Hand the sending of the entity and scene settings changes over to an external frame loop,
+     * which then calls `sendUpdates` once per frame of its own.
+     *
+     * For a frame loop that computes what it sends: the changes go out from the frame that produced
+     * them, rather than from the update loop's own clock a frame or more later. An immersive WebXR
+     * session is the case this exists for — the camera pose is written inside the session's single
+     * `XRSession.requestAnimationFrame` chain, and nothing outside that chain is ordered against it.
+     *
+     * Every call to `sendUpdates` sends: the caller's frames are the rate, and
+     * `updates_per_second` governs only the fallback and the broadcasts while a driver is in place.
+     * A fallback still sends 100 milliseconds after the last `sendUpdates`, so a driver that stalls
+     * or ends without releasing cannot strand a scene edit.
+     *
+     * Taking over again replaces the driver and leaves the previous `release` inert, so an
+     * out-of-order teardown cannot restart the internal loop under a live driver.
+     *
+     * Does nothing once the instance is disconnected: a fallback installed after `disconnect()`
+     * would never be cleared again.
+     *
+     * @returns The driver. `release` restores the internal loop at the rates in force.
+     *
+     * @experimental
+     */
+    driveUpdateLoop(): { sendUpdates(): void; release(): void } {
+        if (this.#disconnected) {
+            return { sendUpdates: (): void => {}, release: (): void => {} };
+        }
+
+        const { updates_per_second } = this.#update_rates;
+        // Only the sending: the broadcasts are a separate rate, carrying the persisted edits rather
+        // than the frame's, and nothing about an external frame loop concerns them.
+        this.#stopUpdates();
+
+        const driver = startDrivenUpdateLoop(
+            () => this.#sendUpdates(),
+            computeIntervalInMs({ name: "updates_per_second", rate: updates_per_second }),
+        );
+        this.#update_loop_driver = driver;
+        this.#stop_updates = (): void => {
+            this.#update_loop_driver = null;
+            driver.stop();
+        };
+
+        return {
+            sendUpdates: (): void => {
+                if (this.#update_loop_driver === driver) {
+                    driver.update();
+                }
+            },
+            release: (): void => {
+                if (this.#update_loop_driver !== driver) {
+                    return;
+                }
+                this._startUpdateLoop(this.#update_rates);
+            },
+        };
+    }
+
+    /**
      * @internal
      * Stop the update and broadcast loops.
      */
     protected _stopUpdateLoop(): void {
-        this.#stop_updates?.();
-        this.#stop_updates = null;
+        this.#stopUpdates();
 
         if (this.#broadcast_interval !== null) {
             clearInterval(this.#broadcast_interval);
             this.#broadcast_interval = null;
         }
+    }
+
+    /**
+     * Stop whatever is sending the updates, the internal loop or an external driver.
+     */
+    #stopUpdates(): void {
+        this.#stop_updates?.();
+        this.#stop_updates = null;
     }
 
     /**
