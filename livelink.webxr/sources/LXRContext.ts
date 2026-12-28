@@ -76,6 +76,21 @@ export class LXRContext extends ContextProvider {
     #last_frame_section: FrameSection | null = null;
 
     /**
+     * Whether {@link #last_frame_section} has reached the texture yet.
+     *
+     * A flag rather than a comparison against the last section drawn: the producer may reuse its
+     * section object from one frame to the next, which would make an identity test report every
+     * frame as unchanged.
+     */
+    #frame_texture_dirty: boolean = false;
+
+    /**
+     * Dimensions the frame texture currently has storage for, or null while it has none. Anything
+     * else requires a reallocating {@link WebGLRenderingContext.texImage2D} rather than an update.
+     */
+    #uploaded_dimensions: [number, number] | null = null;
+
+    /**
      * Distance, in XR space metres, at which the billboard is placed in front of the camera.
      *
      * The reprojection it carries is only exact for content sitting on that plane, so it should
@@ -206,6 +221,7 @@ export class LXRContext extends ContextProvider {
      */
     drawFrameSection({ frame_section }: { frame_section: FrameSection }): void {
         this.#last_frame_section = frame_section;
+        this.#frame_texture_dirty = true;
     }
 
     /**
@@ -275,9 +291,16 @@ export class LXRContext extends ContextProvider {
             vignetteScale: vignetteScaleLocation,
         } = this.#uniform_locations!;
 
+        // Bound on every frame even when nothing is uploaded: the XR compositor shares this context
+        // and nothing guarantees the binding survived the last frame. Only the upload is conditional
+        // — the stream delivers about 30 frames a second into a loop running at 72 to 120, so
+        // re-uploading unconditionally spends two to four times over for one image.
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, this.#texture_ref);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.#last_frame_section.pixels);
+        if (this.#frame_texture_dirty) {
+            this.#uploadFrameTexture(this.#last_frame_section);
+            this.#frame_texture_dirty = false;
+        }
 
         const fovY = Math.atan(1 / xr_views[0].projectionMatrix[5]) * 2;
 
@@ -356,6 +379,30 @@ export class LXRContext extends ContextProvider {
     }
 
     /**
+     * Put a frame section's pixels in the texture, allocating storage only when its size is not the
+     * one already there.
+     *
+     * `dimensions_in_pixels` is the frame size the stream itself works in — what
+     * `RemoteFrameProxy.consumeDecodedFrame` gates drawing on — and is taken here to be the
+     * intrinsic size of `pixels`.
+     *
+     * @param frame_section The section whose pixels to upload.
+     */
+    #uploadFrameTexture(frame_section: FrameSection): void {
+        const gl = this.#context;
+        const [width, height] = frame_section.dimensions_in_pixels;
+        const uploaded = this.#uploaded_dimensions;
+
+        if (uploaded && uploaded[0] === width && uploaded[1] === height) {
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, frame_section.pixels);
+            return;
+        }
+
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame_section.pixels);
+        this.#uploaded_dimensions = [width, height];
+    }
+
+    /**
      *
      */
     override refreshSize(): void {}
@@ -385,6 +432,11 @@ export class LXRContext extends ContextProvider {
             gl.deleteTexture(this.#texture_ref);
             this.#texture_ref = null;
         }
+
+        // The texture {@link initialize} creates next carries no storage and no pixels, so the
+        // section already held has to be uploaded again rather than sampled from an empty texture.
+        this.#uploaded_dimensions = null;
+        this.#frame_texture_dirty = this.#last_frame_section !== null;
         if (this.#vertex_buffer) {
             gl.deleteBuffer(this.#vertex_buffer);
             this.#vertex_buffer = null;
