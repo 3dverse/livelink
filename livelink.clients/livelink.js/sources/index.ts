@@ -8,7 +8,7 @@ export type * from "@3dverse/livelink.core";
 export * from "@livelink.base/EditionEvent";
 export * from "@livelink.base/logger";
 export type { LivelinkConnectionStage, LivelinkProgressCallback } from "@livelink.base/LivelinkBase";
-export type { UpdateLoopRates } from "@livelink.base/updateLoop";
+export type { UpdateLoopDriver, UpdateLoopRates } from "@livelink.base/updateLoop";
 export * from "@livelink.base/session/ClientInfo";
 export * from "@livelink.base/session/SessionInfo";
 export * from "@livelink.base/scene/EntityRegistry";

@@ -1,5 +1,5 @@
 //------------------------------------------------------------------------------
-import type { Livelink, Viewport, Transform, Components } from "@3dverse/livelink";
+import type { Livelink, UpdateLoopDriver, Viewport, Transform, Components } from "@3dverse/livelink";
 
 //------------------------------------------------------------------------------
 import { LXRSession } from "./LXRSession";
@@ -137,7 +137,7 @@ export class XRLivelink extends TypedEventTarget<LXREvents> {
     /**
      * The hold on the client's update loop, while the frame loop runs. See {@link start}.
      */
-    #update_loop_driver: { sendUpdates(): void; release(): void } | null = null;
+    #update_loop_driver: UpdateLoopDriver | null = null;
 
     /**
      * Deduplicating log for everything {@link #onXRFrame} catches outside a consumer callback. A

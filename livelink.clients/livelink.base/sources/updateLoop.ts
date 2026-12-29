@@ -28,6 +28,28 @@ export type UpdateLoopRates = {
 };
 
 /**
+ * The hold an external frame loop has on a client's update loop, as returned by
+ * {@link Livelink.driveUpdateLoop}.
+ *
+ * @category Main
+ *
+ * @experimental
+ */
+export type UpdateLoopDriver = {
+    /**
+     * Send the pending entity and scene settings changes now. Every call sends: the caller's frames
+     * are the rate.
+     */
+    sendUpdates(): void;
+
+    /**
+     * Give the sending back to the client's own update loop, at the rates in force when it was taken
+     * over. Inert once another driver has taken over.
+     */
+    release(): void;
+};
+
+/**
  * The rates a loop runs at when the caller names none. Named so that the rates a loop starts with
  * and the rates a driver hands the sending back to cannot drift apart.
  *

@@ -31,6 +31,7 @@ import {
     startDrivenUpdateLoop,
     startUpdateLoop,
     type DrivenUpdateLoop,
+    type UpdateLoopDriver,
     type UpdateLoopRates,
 } from "./updateLoop";
 import { logger } from "./logger";
@@ -844,7 +845,7 @@ export abstract class LivelinkBase<
      *
      * @experimental
      */
-    driveUpdateLoop(): { sendUpdates(): void; release(): void } {
+    driveUpdateLoop(): UpdateLoopDriver {
         if (this.#disconnected) {
             return { sendUpdates: (): void => {}, release: (): void => {} };
         }
