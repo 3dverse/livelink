@@ -1,5 +1,14 @@
 # @3dverse/livelink-agent
 
+## 0.6.10
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
+  - refactor(livelink.webxr): name the update loop driver type
+  - feat(livelink.webxr): let an external frame loop drive the update sending
+
 ## 0.6.9
 
 ### Patch Changes
