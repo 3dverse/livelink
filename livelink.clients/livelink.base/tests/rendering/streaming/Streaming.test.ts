@@ -583,6 +583,100 @@ describe("update loop in a browser", () => {
 
         expect(flushes).toHaveBeenCalledTimes(60);
     });
+
+    describe("driven by an external frame loop", () => {
+        it("sends once per call and nothing between them", () => {
+            const flushes = vi.spyOn(livelink, "_updateEntities");
+            const driver = livelink.driveUpdateLoop();
+
+            for (let index = 0; index < 10; index++) {
+                vi.advanceTimersByTime(1000 / 90);
+                driver.sendUpdates();
+            }
+
+            expect(flushes).toHaveBeenCalledTimes(10);
+        });
+
+        // The whole point: a send paced by anything but the caller's frames is a second clock. The
+        // frames here stay inside the fallback delay, so they are the only thing that could send.
+        it("stops sending on the display's frames", () => {
+            livelink.startUpdateLoop({ updates_per_second: 60 });
+            const flushes = vi.spyOn(livelink, "_updateEntities");
+            const driver = livelink.driveUpdateLoop();
+
+            driver.sendUpdates();
+            runFrames(5);
+
+            expect(flushes).toHaveBeenCalledTimes(1);
+        });
+
+        // Driving at the display rate while the display's own frames still run must not double the
+        // sends: the fallback's clock is the driver's calls, not those frames.
+        it("sends once per call even while the display's frames keep running", () => {
+            const flushes = vi.spyOn(livelink, "_updateEntities");
+            const driver = livelink.driveUpdateLoop();
+
+            for (let index = 0; index < 60; index++) {
+                runFrames(1);
+                driver.sendUpdates();
+            }
+
+            expect(flushes).toHaveBeenCalledTimes(60);
+        });
+
+        it("falls back to the timer once the driver stalls", () => {
+            const flushes = vi.spyOn(livelink, "_updateEntities");
+            const driver = livelink.driveUpdateLoop();
+            driver.sendUpdates();
+            flushes.mockClear();
+
+            vi.advanceTimersByTime(1000);
+
+            expect(flushes.mock.calls.length).toBeGreaterThanOrEqual(25);
+        });
+
+        it("hands the frames back at the rates in force, not at the defaults", () => {
+            livelink.startUpdateLoop({ updates_per_second: 60 });
+            const driver = livelink.driveUpdateLoop();
+
+            driver.release();
+            const flushes = vi.spyOn(livelink, "_updateEntities");
+            runFrames(120);
+
+            expect(flushes).toHaveBeenCalledTimes(120);
+        });
+
+        it("leaves a replaced driver inert, whichever order it is torn down in", () => {
+            const first = livelink.driveUpdateLoop();
+            const second = livelink.driveUpdateLoop();
+            const flushes = vi.spyOn(livelink, "_updateEntities");
+
+            first.sendUpdates();
+            expect(flushes).not.toHaveBeenCalled();
+
+            // Would otherwise restart the paced loop under a driver still sending.
+            first.release();
+            runFrames(5);
+            expect(flushes).not.toHaveBeenCalled();
+
+            second.sendUpdates();
+
+            expect(flushes).toHaveBeenCalledTimes(1);
+        });
+
+        it("does nothing, and installs no timer, once disconnected", async () => {
+            await livelink.disconnect();
+            const flushes = vi.spyOn(livelink, "_updateEntities");
+
+            const driver = livelink.driveUpdateLoop();
+            driver.sendUpdates();
+            vi.advanceTimersByTime(1000);
+            driver.release();
+            runFrames(60);
+
+            expect(flushes).not.toHaveBeenCalled();
+        });
+    });
 });
 
 describe("receiving frames", () => {

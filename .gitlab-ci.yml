@@ -205,7 +205,9 @@ version:update-version:
         } > .changeset/base-release.md
         echo "Detected livelink.base change in previous commit; created fallback changeset for released packages"
       fi
-    - npx @changesets/cli version
+    # changesets formats the CHANGELOGs with `npx --no -- prettier`, which never downloads it, and this job has no node_modules.
+    - npm i -g prettier@3.10.3
+    - npx @changesets/cli@3.2.0 version
     - npm i --package-lock-only
   rules:
     - if: *release-rule
@@ -243,11 +245,11 @@ version:publish:
       git add .
       git commit -m "RELEASING: Releasing package(s)"
     # Tag the commit with the new version
-    - npx @changesets/cli tag
+    - npx @changesets/cli@3.2.0 tag
     # Push the commit and tag
     - git push origin $CI_COMMIT_REF_NAME --follow-tags -o ci.skip || git push --set-upstream origin $CI_COMMIT_REF_NAME --follow-tags -o ci.skip
     # Publish the packages
-    - npx @changesets/cli publish
+    - npx @changesets/cli@3.2.0 publish
     # Create a release on GitHub
     - changesets-tools create-github-release --remote-url="${GITHUB_REMOTE_URL}" --api-token="${GITHUB_API_TOKEN}"
     # Merge the release branch into the default branch

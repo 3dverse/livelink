@@ -1,5 +1,5 @@
 //------------------------------------------------------------------------------
-import type { Livelink, Viewport, Transform, Components } from "@3dverse/livelink";
+import type { Livelink, UpdateLoopDriver, Viewport, Transform, Components } from "@3dverse/livelink";
 
 //------------------------------------------------------------------------------
 import { LXRSession } from "./LXRSession";
@@ -133,6 +133,11 @@ export class XRLivelink extends TypedEventTarget<LXREvents> {
      * ends — does not queue another one.
      */
     #is_frame_loop_running: boolean = false;
+
+    /**
+     * The hold on the client's update loop, while the frame loop runs. See {@link start}.
+     */
+    #update_loop_driver: UpdateLoopDriver | null = null;
 
     /**
      * Deduplicating log for everything {@link #onXRFrame} catches outside a consumer callback. A
@@ -850,12 +855,17 @@ export class XRLivelink extends TypedEventTarget<LXREvents> {
     }
 
     /**
-     * Start the XR frame animation loop
+     * Start the XR frame animation loop.
+     *
+     * The client's update loop is taken over for as long as this one runs, so that the camera pose
+     * reaches the renderer from the frame that computed it rather than from the clock of a loop
+     * unrelated to the headset's. See {@link #renderXRFrame}.
      */
     public start(): void {
         this.#is_frame_loop_running = true;
         this.#last_frame_timestamp = 0;
         this.#vignette_intensity = 0;
+        this.#update_loop_driver = this.#livelink.driveUpdateLoop();
         this.#animation_frame_request_id = this.#xr_session.requestAnimationFrame(this.#onXRFrame);
     }
 
@@ -864,6 +874,11 @@ export class XRLivelink extends TypedEventTarget<LXREvents> {
      */
     public stop(): void {
         this.#is_frame_loop_running = false;
+
+        // Every way out of a session runs through here, {@link #onXRSessionEnd} included, so this is
+        // the one place the client gets its own update loop back.
+        this.#update_loop_driver?.release();
+        this.#update_loop_driver = null;
 
         if (this.#animation_frame_request_id && this.xr_session) {
             try {
@@ -1100,6 +1115,12 @@ export class XRLivelink extends TypedEventTarget<LXREvents> {
         // The rig uses this data to compute the final camera transforms for the viewports, which may include virtual
         // movement offsets and/or latency compensation adjustments.
         this.#camera_rig.update({ remote_camera_transforms });
+
+        // The pose is complete and nothing downstream touches an entity, so it goes out here rather
+        // than after the draw, which buys the GL submission's own cost back in latency. A frame
+        // without a viewer pose returns above and sends nothing; a tracking loss outliving the
+        // client's fallback delay is covered by it instead.
+        this.#update_loop_driver?.sendUpdates();
 
         // Keep the billboard at the apparent depth of the scene, which the rig scale moves.
         this.#updateBillboardDistance(xr_views);
