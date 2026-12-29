@@ -1,5 +1,16 @@
 # @3dverse/livelink
 
+## 0.10.5
+
+### Patch Changes
+
+- This release includes the following changes from livelink.base:
+
+  - refactor(livelink.webxr): name the update loop driver type
+  - feat(livelink.webxr): let an external frame loop drive the update sending
+
+- refactor(livelink.webxr): name the update loop driver type
+
 ## 0.10.4
 
 ### Patch Changes

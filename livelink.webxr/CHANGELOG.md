@@ -1,5 +1,16 @@
 # @3dverse/livelink-webxr
 
+## 0.8.8
+
+### Patch Changes
+
+- feat(livelink.webxr): upload the stream texture only when it changes
+- feat(livelink.webxr): let an external frame loop drive the update sending
+- refactor(livelink.webxr): name the update loop driver type
+- Updated dependencies
+- Updated dependencies
+  - @3dverse/livelink@0.10.5
+
 ## 0.8.7
 
 ### Patch Changes
