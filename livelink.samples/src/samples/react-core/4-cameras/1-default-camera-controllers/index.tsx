@@ -84,7 +84,7 @@ function AppLayout() {
     const initCameraController = useCallback(
         (controller: DefaultCameraController | null) => {
             if (controller) {
-                controller.speed_kmh = default_speed_kmh * 50;
+                controller.speed_kmh = default_speed_kmh * 25;
             }
             setCameraController(controller);
         },

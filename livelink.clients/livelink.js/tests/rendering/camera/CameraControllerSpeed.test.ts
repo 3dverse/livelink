@@ -80,7 +80,7 @@ describe("camera controller presets", () => {
         expect(CameraControllerPresets.fly.touch_stick?.enabled).toBe(true);
     });
 
-    it("walks at 5 km/h by default", () => {
-        expect(Math.abs(CameraControllerPresets.fly.truckSpeed!) * 3.6).toBeCloseTo(5, 9);
+    it("moves at 10 km/h by default", () => {
+        expect(Math.abs(CameraControllerPresets.fly.truckSpeed!) * 3.6).toBeCloseTo(10, 9);
     });
 });
