@@ -1,5 +1,13 @@
 # @3dverse/livelink
 
+## 0.10.6
+
+### Patch Changes
+
+- feat(livelink.js): configure the gamepad from a preset, inverting its aim in orbital
+- feat(livelink.js): raise the default camera speed to 10 km/h
+- feat(livelink.js): zoom a pinch by the distance to the point under it
+
 ## 0.10.5
 
 ### Patch Changes

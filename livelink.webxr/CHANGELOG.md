@@ -1,5 +1,16 @@
 # @3dverse/livelink-webxr
 
+## 0.8.9
+
+### Patch Changes
+
+- fix(livelink.webxr): start the session at the requested resolution
+- fix(livelink.webxr): require livelink 0.10.5
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @3dverse/livelink@0.10.6
+
 ## 0.8.8
 
 ### Patch Changes
