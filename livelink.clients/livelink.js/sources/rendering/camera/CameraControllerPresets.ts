@@ -53,7 +53,7 @@ export const orbital: CameraControllerPreset = Object.freeze({
     init_options: {
         /** init target at world origin*/
         target: [0, 0, 0] as Vec3,
-        motion_input: { keyboard: true, gamepad: true },
+        motion_input: { keyboard: true, gamepad: { enabled: true, invertAimX: true, invertAimY: true } },
     },
 });
 
@@ -125,7 +125,7 @@ export const pointer_locked_orbital: CameraControllerPreset = Object.freeze({
 
     /** CameraController init options */
     init_options: {
-        motion_input: { keyboard: true, gamepad: true },
+        motion_input: { keyboard: true, gamepad: { enabled: true, invertAimX: true, invertAimY: true } },
     },
 });
 

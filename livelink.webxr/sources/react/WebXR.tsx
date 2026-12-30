@@ -215,6 +215,12 @@ export const WebXR = forwardRef(function (
 
             console.debug(`[${effectId}] XRLivelink start up`, { scale, overscan, fakeAlpha });
 
+            // The effects below only run once the session is streaming: left to them alone, the first
+            // frames are requested at the default size and the stream is resized right after.
+            xr.resolution_scale = scale;
+            xr.enable_latency_compensation = latencyCompensation;
+            xr.enable_overscan = overscan;
+
             // Initialize XRLivelink and start XR session
             await xr.initialize({
                 mode,
@@ -263,8 +269,9 @@ export const WebXR = forwardRef(function (
                 console.debug(`[${effectId}] XRLivelink released`);
             });
         };
-        // `fakeAlpha` is deliberately absent: it is applied by its own effect below, and listing it
-        // here would tear the XR session down and restart it just to toggle transparency.
+        // `scale`, `latencyCompensation`, `overscan` and `fakeAlpha` are deliberately absent: each is
+        // kept up to date by its own effect below, and listing it here would tear the XR session down
+        // and restart it just to change a setting.
     }, [
         instance,
         mode,

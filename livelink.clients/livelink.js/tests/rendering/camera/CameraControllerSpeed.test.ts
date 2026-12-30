@@ -72,6 +72,11 @@ describe("camera controller presets", () => {
         expect(presets.map(preset => preset.init_options?.motion_input !== undefined)).toEqual([true, true, true]);
     });
 
+    it("inverts the right stick in the orbital presets only", () => {
+        const inverted = { enabled: true, invertAimX: true, invertAimY: true };
+        expect(presets.map(preset => preset.init_options?.motion_input?.gamepad)).toEqual([inverted, inverted, true]);
+    });
+
     it("all give a touch drag five seconds of travel per viewport height", () => {
         expect(presets.map(preset => preset.touchTruckSpeedFactor)).toEqual([5, 5, 5]);
     });
@@ -80,7 +85,7 @@ describe("camera controller presets", () => {
         expect(CameraControllerPresets.fly.touch_stick?.enabled).toBe(true);
     });
 
-    it("walks at 5 km/h by default", () => {
-        expect(Math.abs(CameraControllerPresets.fly.truckSpeed!) * 3.6).toBeCloseTo(5, 9);
+    it("moves at 10 km/h by default", () => {
+        expect(Math.abs(CameraControllerPresets.fly.truckSpeed!) * 3.6).toBeCloseTo(10, 9);
     });
 });

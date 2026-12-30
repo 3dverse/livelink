@@ -141,6 +141,8 @@ export class CameraController extends CameraControls {
      */
     #orbit_on_cursor: {
         orbit_point: Vec3;
+        /** Number of the latest press. A pick answering for an earlier one is dropped. */
+        press: number;
         wheel_timer: number;
         prefetch: {
             screen_position: Vec2 | null;
@@ -152,6 +154,7 @@ export class CameraController extends CameraControls {
         };
     } = {
         orbit_point: [0, 0, 0],
+        press: 0,
         wheel_timer: 0,
         prefetch: {
             screen_position: null,
@@ -392,6 +395,7 @@ export class CameraController extends CameraControls {
         this.#viewport.is_camera_controlled_by_current_client = false;
         this.#viewport.rendering_surface.removeEventListener("on-rendering-surface-resized", this.onViewportResize);
         this.removeEventListener("update", this.#onCameraUpdate);
+        this.removeEventListener("pinchstart", this.#onPinchStart);
         this.deactivate();
         this.dispose();
         this.motionInput?.dispose();
@@ -728,6 +732,7 @@ export class CameraController extends CameraControls {
 
         this.saveState();
         this.addEventListener("update", this.#onCameraUpdate);
+        this.addEventListener("pinchstart", this.#onPinchStart);
     }
 
     /**
@@ -1081,6 +1086,7 @@ export class CameraController extends CameraControls {
     #onPointerDown = (event: PointerEvent): void => {
         // Must come first for the check below to see the resolved bindings.
         this.#syncMouseButtons(event.buttons);
+        this.#orbit_on_cursor.press++;
 
         if (event.pointerType === "touch") {
             this.#syncTouchStickBindings();
@@ -1290,12 +1296,52 @@ export class CameraController extends CameraControls {
      *
      */
     async #pickAndSetOrbitPoint(screen_position: Vec2): Promise<void> {
+        const { press } = this.#orbit_on_cursor;
         this.#rotation_suspension.suspend();
         try {
-            this.#setOrbitPointAt((await this.#castOrbitPoint(screen_position)).world_position);
+            const { world_position } = await this.#castOrbitPoint(screen_position);
+            if (press === this.#orbit_on_cursor.press) {
+                this.#setOrbitPointAt(world_position);
+            }
         } finally {
             this.#rotation_suspension.resume();
         }
+    }
+
+    /**
+     * Puts the orbit point under a pinch as it starts, for the zoom to go by the distance to what is there. The
+     * zoom waits for the pick, and goes by the current distance when there is nothing to use.
+     */
+    #onPinchStart = async ({ clientX, clientY }: { clientX: number; clientY: number }): Promise<void> => {
+        if (!this.orbit_on_cursor.enabled || !this.dollyToCursor) {
+            return;
+        }
+
+        const { press } = this.#orbit_on_cursor;
+        this.suspendPinch();
+        try {
+            const { world_position } = await this.#castOrbitPoint(
+                this.#viewport._getScreenPosition({ position: [clientX, clientY] }),
+            );
+            if (
+                world_position &&
+                press === this.#orbit_on_cursor.press &&
+                this.#isWithinOrbitDistance(world_position)
+            ) {
+                this.#setOrbitPointAt(world_position);
+            }
+        } finally {
+            this.resumePinch();
+        }
+    };
+
+    /**
+     * Whether the camera can orbit `world_position` from where it is. `setOrbitPoint` clamps the distance, which
+     * moves the camera when it cannot.
+     */
+    #isWithinOrbitDistance(world_position: Vec3): boolean {
+        const distance = this.position.distanceTo(new Vector3(...this.#toControllerSpace(world_position)));
+        return distance >= this.minDistance && distance <= this.maxDistance;
     }
 
     /**

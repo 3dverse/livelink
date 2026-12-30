@@ -342,7 +342,7 @@ export class XRLivelink extends TypedEventTarget<LXREvents> {
 
     /**
      * Set the resolution scale factor for XR rendering. This scales the resolution of the billboard to balance
-     * performance and visual quality.
+     * performance and visual quality. Set before {@link initialize}, the session starts at this resolution.
      */
     set resolution_scale(value: number) {
         this.#resolution_scale = value;
@@ -1363,6 +1363,11 @@ export class XRLivelink extends TypedEventTarget<LXREvents> {
      * Reconfigure overscan settings
      */
     async #reconfigureOverscan(): Promise<void> {
+        if (!this.xr_session) {
+            // There are no views to compute it from yet, and `initialize` configures it once there are.
+            return;
+        }
+
         const xr_views = await this.#session.getXRViews();
         this.#configureOverscan({ xr_views });
     }

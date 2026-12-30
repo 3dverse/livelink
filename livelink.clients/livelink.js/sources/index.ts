@@ -49,11 +49,16 @@ export * from "./rendering/camera/CameraController";
 export * from "./rendering/camera/CameraControllerPreset";
 export * as CameraControllerPresets from "./rendering/camera/CameraControllerPresets";
 
-// A preset's `mouseButtons` and `touches` are written with these, so they are re-exported here and a
-// consumer needs no direct dependency on the camera controls package. Placed after the camera module
+// A preset's `mouseButtons`, `touches` and `motion_input` are written with these, so they are re-exported here
+// and a consumer needs no direct dependency on the camera controls package. Placed after the camera module
 // exports and well clear of the base overrides above, whose shadowing depends on source order.
 export { ACTION, MOUSE_BUTTON } from "@3dverse/livelink-camera-controls";
-export type { MouseButtons, Touches } from "@3dverse/livelink-camera-controls";
+export type {
+    MotionGamepadOptions,
+    MotionInputOptions,
+    MouseButtons,
+    Touches,
+} from "@3dverse/livelink-camera-controls";
 export type { Ray, ProjectionViewport } from "@livelink.base/rendering/camera/CameraProjection";
 export * from "./rendering/camera/CameraProjection";
 
