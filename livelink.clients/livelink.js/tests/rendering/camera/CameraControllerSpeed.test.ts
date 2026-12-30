@@ -72,6 +72,11 @@ describe("camera controller presets", () => {
         expect(presets.map(preset => preset.init_options?.motion_input !== undefined)).toEqual([true, true, true]);
     });
 
+    it("inverts the right stick in the orbital presets only", () => {
+        const inverted = { enabled: true, invertAimX: true, invertAimY: true };
+        expect(presets.map(preset => preset.init_options?.motion_input?.gamepad)).toEqual([inverted, inverted, true]);
+    });
+
     it("all give a touch drag five seconds of travel per viewport height", () => {
         expect(presets.map(preset => preset.touchTruckSpeedFactor)).toEqual([5, 5, 5]);
     });

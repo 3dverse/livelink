@@ -1,5 +1,5 @@
 //------------------------------------------------------------------------------
-import type { MouseButtons, Touches } from "@3dverse/livelink-camera-controls";
+import type { MotionInputOptions, MouseButtons, Touches } from "@3dverse/livelink-camera-controls";
 import { Vec3 } from "@3dverse/livelink.core";
 
 /**
@@ -44,12 +44,7 @@ export type CameraControllerInitOptions = {
      * Move continuously while a key is held or a gamepad stick is pushed, at
      * {@link CameraController.speed_kmh}. Omitted, held inputs do nothing.
      */
-    motion_input?: {
-        /** Bind the keyboard: WASD or the arrow keys, Q and E or the right Control and Shift keys. */
-        keyboard?: boolean;
-        /** Read the first connected gamepad's left stick and triggers. */
-        gamepad?: boolean;
-    };
+    motion_input?: MotionInputOptions;
 };
 
 /**
