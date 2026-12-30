@@ -51,7 +51,7 @@
     "threejs-math": "^0.147.0"
   },
   "peerDependencies": {
-    "@3dverse/livelink-camera-controls": "^0.5.0"
+    "@3dverse/livelink-camera-controls": "^0.6.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
